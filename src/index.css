@@ -1,34 +1,59 @@
 @import "tailwindcss";
 
-/* App colours, used as bg-page, bg-card, text-muted, border-line... They follow the system theme. */
 @theme {
-  --color-page: var(--color-zinc-50);
-  --color-card: var(--color-white);
-  --color-soft: var(--color-zinc-50);
-  --color-ink: var(--color-zinc-900);
-  --color-muted: var(--color-zinc-500);
-  --color-line: var(--color-zinc-200);
-  --color-tint: var(--color-green-50);
-  --color-chip: var(--color-green-100);
-  --color-chip-ink: var(--color-green-700);
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --breakpoint-xs: 26rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-page: var(--color-zinc-950);
-    --color-card: var(--color-zinc-900);
-    --color-soft: var(--color-zinc-950);
-    --color-ink: var(--color-zinc-100);
-    --color-line: var(--color-zinc-800);
-    --color-tint: var(--color-green-950);
-    --color-chip: var(--color-green-950);
-    --color-chip-ink: var(--color-green-400);
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-/* Plain `border` uses the line colour instead of Tailwind v4's default (currentColor) */
-@layer base {
-  *, ::after, ::before, ::backdrop, ::file-selector-button {
-    border-color: var(--color-line);
+@keyframes ref-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-message-in {
+  animation: message-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-ref-in {
+  animation: ref-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-message-in,
+  .animate-ref-in {
+    animation: none;
   }
 }

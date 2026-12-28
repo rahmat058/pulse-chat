@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Shell(node cmp.mjs)"
+      "Shell(node cmp.mjs)",
+      "Shell(Remove-Item:*)",
+      "powershell"
     ],
     "deny": [],
     "defaultMode": "default"

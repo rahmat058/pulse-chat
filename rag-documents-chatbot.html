@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Documents Chatbot</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            emerald: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Subtle, crisp custom scrollbar for light mode */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Smooth drawer slide animation */
+    #previewDrawer {
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+    }
+    #previewDrawer.closed {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #previewDrawer.open {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased h-screen flex flex-col overflow-hidden">
+
+  <!-- Top Navigation Bar -->
+  <header class="h-14 bg-white border-b border-slate-200 px-4 sm:px-5 flex items-center justify-between shrink-0 z-20">
+    <div class="flex items-center gap-3 min-w-0">
+      <button id="mobileMenuBtn" class="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors" aria-label="Toggle documents sidebar">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+        </svg>
+      </button>
+      <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+        </svg>
+      </div>
+      <div class="truncate">
+        <h1 class="text-sm font-semibold text-slate-900 leading-tight truncate">RAG Documents Chatbot</h1>
+        <p class="text-[11px] text-slate-500 leading-tight truncate">Knowledge Base Assistant</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2.5 shrink-0">
+      <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        15 files &middot; 101 chunks indexed
+      </span>
+      <button id="newChatBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+        </svg>
+        <span class="hidden xs:inline">New Chat</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Left Sidebar: Documents / Knowledge Base -->
+    <aside id="sidebar" class="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 z-10 absolute md:static inset-y-0 left-0 transform -translate-x-full md:translate-x-0 transition-transform duration-200">
+      <div class="p-4 border-b border-slate-100 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Documents</h2>
+          <span id="docCountLabel" class="text-[11px] font-medium text-slate-400">15 total</span>
+        </div>
+
+        <!-- Upload Dropzone -->
+        <label class="group relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/70 hover:bg-emerald-50/50 hover:border-emerald-400 p-4 cursor-pointer transition-colors">
+          <input id="fileInput" type="file" accept=".md,.txt" multiple class="sr-only" />
+          <div class="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center mb-2 group-hover:border-emerald-200 group-hover:text-emerald-600 text-slate-500 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+          </div>
+          <span class="text-xs font-medium text-slate-700">Upload <code class="font-mono text-[11px] bg-slate-200/70 px-1 py-0.5 rounded">.md</code> or <code class="font-mono text-[11px] bg-slate-200/70 px-1 py-0.5 rounded">.txt</code></span>
+          <span class="text-[11px] text-slate-400 mt-0.5">Drag &amp; drop or click to browse</span>
+        </label>
+
+        <!-- Actionable Inline Error Alert Box -->
+        <div id="syncErrorAlert" class="flex items-start gap-2.5 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
+          <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+          <div class="text-[11px] leading-snug flex-1">
+            <p class="font-semibold">Sync error</p>
+            <p class="text-rose-700">Failed to send a request to the Edge Function.</p>
+          </div>
+          <button onclick="document.getElementById('syncErrorAlert').classList.add('hidden')" class="text-rose-400 hover:text-rose-700 p-0.5 cursor-pointer" title="Dismiss">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Live Search / Filter Input -->
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input id="docSearchInput" type="text" placeholder="Filter documents..." class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors placeholder:text-slate-400" />
+        </div>
+      </div>
+
+      <!-- Document List Container (Populated by JS) -->
+      <div id="docListContainer" class="flex-1 overflow-y-auto p-2 space-y-0.5"></div>
+    </aside>
+
+    <!-- Right Main Panel: Chat Workspace -->
+    <main class="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
+
+      <!-- Chat Messages Scroll Area -->
+      <div id="chatScrollArea" class="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+        <div id="chatMessages" class="max-w-3xl mx-auto space-y-6">
+
+          <!-- Message 1: User -->
+          <div class="flex justify-end">
+            <div class="max-w-[82%] sm:max-w-[78%] bg-slate-900 text-white px-4 py-2.5 rounded-2xl rounded-br-md text-sm leading-relaxed">
+              Can I book a business class flight?
+            </div>
+          </div>
+
+          <!-- Message 1: Assistant + Citation Excerpt -->
+          <div class="flex justify-start">
+            <div class="max-w-[92%] sm:max-w-[88%] bg-white border border-slate-200 rounded-2xl rounded-bl-md p-4 space-y-3">
+              <p class="text-sm text-slate-800 leading-relaxed">
+                No, you cannot. Upgrades to a higher travel class are not reimbursable
+                <button onclick="openPreview('expense-policy.md')" class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold align-middle ml-1 hover:bg-emerald-200 transition-colors cursor-pointer" title="Preview expense-policy.md">1</button>.
+              </p>
+
+              <!-- Citation Card -->
+              <div onclick="openPreview('expense-policy.md')" class="rounded-xl bg-slate-50 border border-slate-200 border-l-4 border-l-emerald-600 p-3.5 text-xs cursor-pointer hover:border-slate-300 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-1.5 font-semibold text-slate-800 font-mono">
+                    <span class="text-emerald-700">[1]</span>
+                    expense-policy.md
+                  </div>
+                  <span class="text-[10px] uppercase tracking-wider font-medium text-slate-400">Excerpt</span>
+                </div>
+                <div class="font-mono text-[11px] text-slate-600 space-y-1 leading-relaxed">
+                  <p class="font-semibold text-slate-700">## 5. Not reimbursable</p>
+                  <p>- Personal items, fines and parking tickets</p>
+                  <p class="bg-emerald-100/70 text-emerald-900 px-1.5 py-0.5 -mx-1.5 rounded font-medium">- Upgrades to a higher travel class</p>
+                  <p>- Gifts above $50 per person</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Message 2: User -->
+          <div class="flex justify-end">
+            <div class="max-w-[82%] sm:max-w-[78%] bg-slate-900 text-white px-4 py-2.5 rounded-2xl rounded-br-md text-sm leading-relaxed">
+              who won the 2020 football world cup?
+            </div>
+          </div>
+
+          <!-- Message 2: Assistant (Out of scope) -->
+          <div class="flex justify-start">
+            <div class="max-w-[92%] sm:max-w-[88%] bg-white border border-slate-200 rounded-2xl rounded-bl-md px-4 py-3">
+              <p class="text-sm text-slate-500 italic">I don't know based on your documents.</p>
+            </div>
+          </div>
+
+          <!-- Message 3: User -->
+          <div class="flex justify-end">
+            <div class="max-w-[82%] sm:max-w-[78%] bg-slate-900 text-white px-4 py-2.5 rounded-2xl rounded-br-md text-sm leading-relaxed">
+              What does ERR_4021 mean?
+            </div>
+          </div>
+
+          <!-- Message 3: Assistant + Structured HTML Table Citation -->
+          <div class="flex justify-start">
+            <div class="max-w-[92%] sm:max-w-[88%] bg-white border border-slate-200 rounded-2xl rounded-bl-md p-4 space-y-3">
+              <p class="text-sm text-slate-800 leading-relaxed">
+                Based on your documents, <code class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded text-slate-900 border border-slate-200">ERR_4021</code> means your print job was held because your badge isn't registered for printing
+                <button onclick="openPreview('it-helpdesk-guide.md')" class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold align-middle ml-0.5 hover:bg-emerald-200 transition-colors cursor-pointer" title="Preview it-helpdesk-guide.md">3</button>.
+                You need to register it at the reception desk
+                <button onclick="openPreview('it-helpdesk-guide.md')" class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold align-middle ml-0.5 hover:bg-emerald-200 transition-colors cursor-pointer" title="Preview it-helpdesk-guide.md">3</button>.
+              </p>
+
+              <div onclick="openPreview('it-helpdesk-guide.md')" class="rounded-xl bg-slate-50 border border-slate-200 border-l-4 border-l-emerald-600 p-3.5 text-xs space-y-2.5 cursor-pointer hover:border-slate-300 transition-colors">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-1.5 font-semibold text-slate-800 font-mono">
+                    <span class="text-emerald-700">[3]</span>
+                    it-helpdesk-guide.md
+                  </div>
+                  <span class="text-[10px] uppercase tracking-wider font-medium text-slate-400">Excerpt</span>
+                </div>
+                <div class="text-slate-600 text-[11px] leading-relaxed">
+                  <p class="font-semibold text-slate-700 font-mono mb-1">## 6. Printing and meeting-room screens</p>
+                  <p>Printers are on every floor. Print jobs wait in a secure queue until you tap your badge on the printer. Meeting-room screens connect with the Northwind-Guest-Cast network.</p>
+                </div>
+                <!-- Rendered Clean HTML Table -->
+                <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                  <table class="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">Error shown</th>
+                        <th class="py-1.5 px-2.5 font-semibold">What to do</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-slate-600">
+                      <tr class="bg-emerald-50/70">
+                        <td class="py-1.5 px-2.5 font-mono font-semibold text-emerald-900 whitespace-nowrap">ERR_4021</td>
+                        <td class="py-1.5 px-2.5 text-emerald-900">Your print job was held because your badge isn't registered for printing. Register it at the reception desk.</td>
+                      </tr>
+                      <tr>
+                        <td class="py-1.5 px-2.5 font-mono text-slate-700 whitespace-nowrap">ERR_3307</td>
+                        <td class="py-1.5 px-2.5">The printer is out of toner. Pick another printer on the same floor and report it in a ticket.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Message 4: User -->
+          <div class="flex justify-end">
+            <div class="max-w-[82%] sm:max-w-[78%] bg-slate-900 text-white px-4 py-2.5 rounded-2xl rounded-br-md text-sm leading-relaxed">
+              In this company, is any security training required?
+            </div>
+          </div>
+
+          <!-- Message 4: Assistant + Checklist Citation -->
+          <div class="flex justify-start">
+            <div class="max-w-[92%] sm:max-w-[88%] bg-white border border-slate-200 rounded-2xl rounded-bl-md p-4 space-y-3">
+              <p class="text-sm text-slate-800 leading-relaxed">
+                Yes, completing security training is part of the week one checklist
+                <button onclick="openPreview('onboarding-guide.md')" class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold align-middle ml-0.5 hover:bg-emerald-200 transition-colors cursor-pointer" title="Preview onboarding-guide.md">1</button>.
+              </p>
+
+              <div onclick="openPreview('onboarding-guide.md')" class="rounded-xl bg-slate-50 border border-slate-200 border-l-4 border-l-emerald-600 p-3.5 text-xs cursor-pointer hover:border-slate-300 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-1.5 font-semibold text-slate-800 font-mono">
+                    <span class="text-emerald-700">[1]</span>
+                    onboarding-guide.md
+                  </div>
+                  <span class="text-[10px] uppercase tracking-wider font-medium text-slate-400">Excerpt</span>
+                </div>
+                <div class="font-mono text-[11px] text-slate-600 space-y-1 leading-relaxed">
+                  <p class="font-semibold text-slate-700">## Week one checklist</p>
+                  <p class="bg-emerald-100/70 text-emerald-900 px-1.5 py-0.5 -mx-1.5 rounded font-medium">- [ ] Complete security training</p>
+                  <p>- [ ] Read the Code of Conduct and the Security Policy</p>
+                  <p>- [ ] Set up the VPN</p>
+                  <p>- [ ] Meet each person on your team</p>
+                  <p>- [ ] Agree 30-60-90 day goals with your manager</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Sticky Bottom Composer -->
+      <div class="bg-white border-t border-slate-200 px-4 sm:px-6 py-4 shrink-0">
+        <div class="max-w-3xl mx-auto">
+          <form id="chatForm" class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-1.5 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-600 transition-all">
+            <input
+              id="chatInput"
+              type="text"
+              placeholder="Ask a question about your uploaded documents..."
+              class="flex-1 bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              autocomplete="off"
+            />
+            <button
+              type="submit"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors cursor-pointer shrink-0"
+            >
+              Send
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+              </svg>
+            </button>
+          </form>
+          <p class="text-[11px] text-slate-400 text-center mt-2">
+            Answers are grounded strictly in your indexed documents. Always verify citations.
+          </p>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- Document Preview Drawer (Right Overlay) -->
+    <aside id="previewDrawer" class="closed absolute inset-y-0 right-0 w-full sm:w-96 bg-white border-l border-slate-200 z-30 flex flex-col">
+      <div class="h-14 px-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
+        <div class="flex items-center gap-2 min-w-0">
+          <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+          </svg>
+          <h3 id="previewTitle" class="text-xs font-mono font-semibold text-slate-900 truncate">expense-policy.md</h3>
+        </div>
+        <button onclick="closePreview()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors cursor-pointer" title="Close preview">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="px-4 py-2 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <span id="previewMeta">8 chunks indexed</span>
+        <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium border border-emerald-200/70">Read-only</span>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4">
+        <pre id="previewContent" class="font-mono text-[11px] text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-200"></pre>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    // Full list of 15 documents with chunk counts and mock preview contents
+    const documents = [
+      {
+        name: "approval-matrix.md",
+        chunks: 6,
+        content: "# Approval Matrix\n\n## Spend Thresholds\n- Up to $500: Team Lead approval\n- $501 - $2,500: Department Manager\n- $2,501 - $10,000: Director / VP\n- Above $10,000: CFO sign-off required"
+      },
+      {
+        name: "benefits-faq.md",
+        chunks: 2,
+        content: "# Benefits FAQ\n\n## Health & Wellness\nAll full-time employees are eligible for medical, dental, and vision coverage starting on day one.\n\n## Learning Stipend\nEach employee receives $1,200 annually for courses, books, and conferences."
+      },
+      {
+        name: "code-of-conduct.md",
+        chunks: 8,
+        content: "# Code of Conduct\n\n## Core Principles\n1. Respect and inclusion across all teams.\n2. Transparency in communication and decision making.\n3. Protection of confidential company and customer data."
+      },
+      {
+        name: "customer-support-playbook.md",
+        chunks: 7,
+        content: "# Customer Support Playbook\n\n## SLA Targets\n- P1 Critical: 15 min response\n- P2 High: 1 hour response\n- P3 Normal: 4 business hours"
+      },
+      {
+        name: "engineering-handbook.md",
+        chunks: 8,
+        content: "# Engineering Handbook\n\n## Pull Requests\nAll PRs require at least one approving review and passing CI checks before merging to main.\n\n## On-Call Rotation\nWeekly rotations begin every Monday at 09:00 UTC."
+      },
+      {
+        name: "expense-policy.md",
+        chunks: 8,
+        active: true,
+        content: "# Expense Policy\n\n## 4. Travel\nBook standard economy flights at least 14 days in advance whenever possible.\n\n## 5. Not reimbursable\n- Personal items, fines and parking tickets\n- Upgrades to a higher travel class\n- Gifts above $50 per person"
+      },
+      {
+        name: "faq-new-joiners.md",
+        chunks: 2,
+        content: "# FAQ for New Joiners\n\n## Laptop & Equipment\nYour MacBook Pro and accessories will arrive 2 days before your start date.\n\n## First Day\nJoin the welcome orientation call at 10:00 AM local time."
+      },
+      {
+        name: "holiday-calendar-2026.md",
+        chunks: 3,
+        content: "# Holiday Calendar 2026\n\n- Jan 1: New Year's Day\n- Mar 20: Spring Break\n- May 1: Labor Day\n- Dec 25: Winter Holiday"
+      },
+      {
+        name: "incident-runbook.md",
+        chunks: 7,
+        content: "# Incident Runbook\n\n## Escalation Steps\n1. Acknowledge the alert in PagerDuty.\n2. Create a dedicated incident channel (#inc-YYYYMMDD).\n3. Assign an Incident Commander and Scribe."
+      },
+      {
+        name: "it-helpdesk-guide.md",
+        chunks: 8,
+        content: "# IT Helpdesk Guide\n\n## 6. Printing and meeting-room screens\nPrinters are on every floor. Print jobs wait in a secure queue until you tap your badge on the printer. Meeting-room screens connect with the Northwind-Guest-Cast network.\n\n| Error shown | What to do |\n|---|---|\n| ERR_4021 | Your print job was held because your badge isn't registered for printing. Register it at the reception desk. |\n| ERR_3307 | The printer is out of toner. Pick another printer on the same floor and report it in a ticket. |"
+      },
+      {
+        name: "leave-policy.md",
+        chunks: 8,
+        content: "# Leave Policy\n\n## Annual Leave\nFull-time employees accrue 20 days of paid annual leave per calendar year.\n\n## Sick Leave\nUp to 10 paid sick days per year; no doctor's note required for absences under 3 consecutive days."
+      },
+      {
+        name: "office-guide.md",
+        chunks: 9,
+        content: "# Office Guide\n\n## Access Hours\nBadges provide 24/7 access for full-time staff. Reception is staffed from 08:30 to 18:00 Monday through Friday."
+      },
+      {
+        name: "onboarding-guide.md",
+        chunks: 6,
+        content: "# Onboarding Guide\n\n## Week one checklist\n- [ ] Complete security training\n- [ ] Read the Code of Conduct and the Security Policy\n- [ ] Set up the VPN\n- [ ] Meet each person on your team\n- [ ] Agree 30-60-90 day goals with your manager"
+      },
+      {
+        name: "performance-review-guide.md",
+        chunks: 7,
+        content: "# Performance Review Guide\n\n## Review Cycles\nReviews occur twice a year in June and December, combining self-assessment, peer feedback, and manager evaluation."
+      },
+      {
+        name: "procurement-policy.md",
+        chunks: 9,
+        content: "# Procurement Policy\n\n## New Software Vendors\nAll new SaaS tools require a security review and vendor risk assessment before purchase orders are issued."
+      }
+    ];
+
+    let activeDocName = "expense-policy.md";
+    const docListContainer = document.getElementById("docListContainer");
+    const docSearchInput = document.getElementById("docSearchInput");
+    const docCountLabel = document.getElementById("docCountLabel");
+
+    // Render sidebar documents based on filter
+    function renderDocuments(filterText = "") {
+      const q = filterText.trim().toLowerCase();
+      const filtered = documents.filter(d => d.name.toLowerCase().includes(q));
+      docCountLabel.textContent = q ? `${filtered.length} of ${documents.length}` : `${documents.length} total`;
+
+      if (filtered.length === 0) {
+        docListContainer.innerHTML = `
+          <div class="text-center py-8 px-4 text-xs text-slate-400">
+            No documents match "${filterText.replace(/</g, "&lt;")}"
+          </div>`;
+        return;
+      }
+
+      docListContainer.innerHTML = filtered.map(doc => {
+        const isActive = doc.name === activeDocName;
+        const containerClass = isActive
+          ? "bg-emerald-50 border border-emerald-200 text-emerald-900"
+          : "hover:bg-slate-50 border border-transparent text-slate-700";
+        const iconClass = isActive ? "text-emerald-600" : "text-slate-400 group-hover:text-emerald-600";
+        const textClass = isActive ? "font-semibold text-emerald-900" : "font-medium text-slate-700";
+        const chunkClass = isActive ? "text-emerald-700" : "text-slate-400";
+
+        return `
+          <div onclick="openPreview('${doc.name}')" class="flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer transition-colors group ${containerClass}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <svg class="w-4 h-4 shrink-0 ${iconClass}" fill="none" stroke="currentColor" stroke-width="${isActive ? '2' : '1.8'}" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+              </svg>
+              <span class="text-xs truncate ${textClass}">${doc.name}</span>
+            </div>
+            <span class="text-[11px] font-mono shrink-0 ml-2 ${chunkClass}">${doc.chunks} chunks</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Live search filtering
+    docSearchInput.addEventListener("input", (e) => {
+      renderDocuments(e.target.value);
+    });
+
+    // Document preview drawer logic
+    const previewDrawer = document.getElementById("previewDrawer");
+    const previewTitle = document.getElementById("previewTitle");
+    const previewMeta = document.getElementById("previewMeta");
+    const previewContent = document.getElementById("previewContent");
+
+    function openPreview(docName) {
+      const doc = documents.find(d => d.name === docName);
+      if (!doc) return;
+      activeDocName = docName;
+      previewTitle.textContent = doc.name;
+      previewMeta.textContent = `${doc.chunks} chunks indexed`;
+      previewContent.textContent = doc.content;
+      previewDrawer.classList.remove("closed");
+      previewDrawer.classList.add("open");
+      renderDocuments(docSearchInput.value);
+    }
+
+    function closePreview() {
+      previewDrawer.classList.remove("open");
+      previewDrawer.classList.add("closed");
+    }
+
+    // Mobile sidebar toggle
+    const sidebar = document.getElementById("sidebar");
+    document.getElementById("mobileMenuBtn").addEventListener("click", () => {
+      sidebar.classList.toggle("-translate-x-full");
+    });
+
+    // Helper: escape HTML
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+      }[m]));
+    }
+
+    // Interactive Chat Composer
+    const chatForm = document.getElementById("chatForm");
+    const chatInput = document.getElementById("chatInput");
+    const chatMessages = document.getElementById("chatMessages");
+    const chatScrollArea = document.getElementById("chatScrollArea");
+
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+
+      // Append user message
+      const userBubble = document.createElement("div");
+      userBubble.className = "flex justify-end";
+      userBubble.innerHTML = `
+        <div class="max-w-[82%] sm:max-w-[78%] bg-slate-900 text-white px-4 py-2.5 rounded-2xl rounded-br-md text-sm leading-relaxed">
+          ${escapeHtml(text)}
+        </div>
+      `;
+      chatMessages.appendChild(userBubble);
+      chatInput.value = "";
+      chatScrollArea.scrollTop = chatScrollArea.scrollHeight;
+
+      // Simulated demo reply grounded in documents
+      setTimeout(() => {
+        const lower = text.toLowerCase();
+        let replyHtml = "";
+
+        if (lower.includes("leave") || lower.includes("vacation") || lower.includes("holiday")) {
+          replyHtml = `
+            <p class="text-sm text-slate-800 leading-relaxed">
+              Full-time employees accrue 20 days of paid annual leave per calendar year
+              <button onclick="openPreview('leave-policy.md')" class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold align-middle ml-0.5 hover:bg-emerald-200 transition-colors cursor-pointer">1</button>.
+            </p>
+            <div onclick="openPreview('leave-policy.md')" class="rounded-xl bg-slate-50 border border-slate-200 border-l-4 border-l-emerald-600 p-3.5 text-xs cursor-pointer hover:border-slate-300 transition-colors">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-semibold text-slate-800 font-mono"><span class="text-emerald-700">[1]</span> leave-policy.md</span>
+                <span class="text-[10px] uppercase tracking-wider font-medium text-slate-400">Excerpt</span>
+              </div>
+              <p class="font-mono text-[11px] text-slate-600">Full-time employees accrue 20 days of paid annual leave per calendar year.</p>
+            </div>
+          `;
+        } else {
+          replyHtml = `
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Demo preview: I searched your 15 indexed documents for <span class="font-medium text-slate-800">"${escapeHtml(text)}"</span>. Connect your RAG backend endpoint to retrieve live vector matches and citations.
+            </p>
+          `;
+        }
+
+        const assistantBubble = document.createElement("div");
+        assistantBubble.className = "flex justify-start";
+        assistantBubble.innerHTML = `
+          <div class="max-w-[92%] sm:max-w-[88%] bg-white border border-slate-200 rounded-2xl rounded-bl-md p-4 space-y-3">
+            ${replyHtml}
+          </div>
+        `;
+        chatMessages.appendChild(assistantBubble);
+        chatScrollArea.scrollTop = chatScrollArea.scrollHeight;
+      }, 350);
+    });
+
+    // New Chat button
+    document.getElementById("newChatBtn").addEventListener("click", () => {
+      chatMessages.innerHTML = `
+        <div class="py-16 text-center space-y-2">
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+            </svg>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-800">Start a new conversation</h3>
+          <p class="text-xs text-slate-500 max-w-sm mx-auto">Ask any question about your 15 indexed documents. Every answer includes verifiable source citations.</p>
+        </div>
+      `;
+    });
+
+    // Initial render
+    renderDocuments();
+  </script>
+</body>
+</html>
