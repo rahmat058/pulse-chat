@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChatReply, Source } from '../api'
-import type { Message } from '../types'
-import { extractHighlightTerms } from '../lib/text'
+import type { ChatReply, Source } from '../../api'
+import type { Message } from '../../types/chat'
+import { extractHighlightTerms } from '../../lib/text'
 import { CitationCard } from './CitationCard'
 
 const BOT_BUBBLE =

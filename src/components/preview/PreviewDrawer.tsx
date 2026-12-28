@@ -1,4 +1,4 @@
-import { CloseIcon, FileIcon } from './icons'
+import { CloseIcon, FileIcon } from '../ui/icons'
 
 type PreviewDrawerProps = {
   open: boolean

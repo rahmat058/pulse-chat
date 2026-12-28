@@ -1,4 +1,4 @@
-import type { Source } from '../api'
+import type { Source } from '../../api'
 import { MarkdownExcerpt } from './MarkdownExcerpt'
 
 type CitationCardProps = {

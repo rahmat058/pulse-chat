@@ -1,6 +1,6 @@
 import { useMemo, useState, type ChangeEvent, type DragEvent } from 'react'
-import type { Doc } from '../api'
-import { AlertIcon, CloseIcon, FileIcon, SearchIcon, UploadIcon } from './icons'
+import type { Doc } from '../../api'
+import { AlertIcon, CloseIcon, FileIcon, SearchIcon, UploadIcon } from '../ui/icons'
 
 type SidebarProps = {
   docs: Doc[]

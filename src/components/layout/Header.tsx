@@ -1,4 +1,4 @@
-import { BrandIcon, MenuIcon, PlusIcon } from './icons'
+import { BrandIcon, MenuIcon, PlusIcon } from '../ui/icons'
 
 type HeaderProps = {
   fileCount: number

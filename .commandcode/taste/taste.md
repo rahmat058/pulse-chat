@@ -3,3 +3,8 @@
 ## Communication / Documentation
 
 - When docs are translated into Bangla, keeps all technical terms and code blocks in English rather than translating them. Confidence: 0.6
+- Prefers READMEs that are visually structured with emoji icons, an architecture/flow diagram (e.g. Mermaid), folder tree, hooks/state table and setup steps rather than plain prose. Confidence: 0.7
+
+## Code Organization (React)
+
+- Prefers business/state logic extracted into reusable custom hooks (one per domain, e.g. useChat/useDocuments/usePreview) with the root component only composing them, and components grouped into feature folders (chat/, documents/, layout/, preview/, ui/) plus types/ and lib/ modules. Confidence: 0.7

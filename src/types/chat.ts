@@ -1,4 +1,4 @@
-import type { ChatReply } from './api'
+import type { ChatReply } from '../api'
 
 export type Message =
   | { id: number; role: 'user'; text: string }

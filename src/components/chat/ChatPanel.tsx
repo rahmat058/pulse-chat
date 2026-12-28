@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Source } from '../api'
-import type { Message } from '../types'
+import type { Source } from '../../api'
+import type { Message } from '../../types/chat'
 import { ChatMessage } from './ChatMessage'
-import { MessageIcon, SendIcon } from './icons'
+import { MessageIcon, SendIcon } from '../ui/icons'
 
 type ChatPanelProps = {
   messages: Message[]

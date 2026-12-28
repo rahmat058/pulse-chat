@@ -1,27 +1,259 @@
-# RAG Tutorial (starter)
+# 💬 RAG Documents Chatbot
 
-The starter project for the RAG & vector databases video: a small React app with your documents on the left and a chat on the right.
+A small, production-shaped **chat with your documents** app built with React, Vite, Tailwind CSS, and Supabase.
 
-The whole UI is here, styled with Tailwind. What's missing is the backend: everything the browser sends to it lives in [`src/api.ts`](src/api.ts), where each function is marked `TODO`. In the video (and the notes) we fill them in one by one; the components never change.
+Upload `.md` / `.txt` files, ask questions in plain English, and get answers grounded **only** in your documents — with clickable `[1]` citations, highlighted source excerpts, and a read-only document preview drawer.
 
-## Run it
+> ⚛️ **React 19** · ⚡ **Vite 8** · 🟦 **TypeScript** · 🎨 **Tailwind CSS v4** · 🟢 **Supabase + pgvector**
+
+---
+
+## ✨ Features
+
+| | Feature |
+|---|---|
+| 📂 | **Document library** — upload, drag & drop, filter, and see chunk counts per file |
+| 💬 | **Grounded chat** — answers come from retrieved document chunks, not model memory |
+| 🔎 | **Clickable citations** — click `[1]` to reveal the matched excerpt below the answer with a smooth animation |
+| 📎 | **Reference cards** — rendered headings, checklists, and markdown tables with relevant lines highlighted |
+| 🗂️ | **Document preview** — click a document or reference card to open the full text in a side drawer |
+| 🧠 | **Thinking state** — animated left-aligned indicator while the Edge Function runs |
+| 🎨 | **Polished UI** — Tailwind v4 theme, micro-interactions, responsive sidebar, reduced-motion support |
+| 🧩 | **Clean architecture** — feature-grouped components and reusable state hooks |
+
+---
+
+## 🔄 How it works
+
+```mermaid
+flowchart LR
+  subgraph Browser["🖥️ Browser — React app"]
+    Sidebar["📂 Sidebar"]
+    Chat["💬 ChatPanel"]
+    Cite["📎 CitationCard"]
+    Preview["🗂️ PreviewDrawer"]
+  end
+
+  subgraph Supabase["☁️ Supabase"]
+    DB[("🗄️ Postgres + pgvector")]
+    Ingest["⚡ ingest Edge Function"]
+    ChatFn["⚡ chat Edge Function"]
+  end
+
+  Sidebar -->|"upload .md / .txt"| Ingest
+  Ingest -->|"chunk + embed (768 dims)"| DB
+  Sidebar -->|"listDocuments()"| DB
+  Chat -->|"askQuestion()"| ChatFn
+  ChatFn -->|"embed question + match_chunks RPC"| DB
+  ChatFn -->|"answer + sources"| Chat
+  Chat -->|"click [n]"| Cite
+  Cite -->|"open reference"| Preview
+  Preview -->|"getDocumentContent()"| DB
+```
+
+### Two flows
+
+**1. Ingest** — file → searchable knowledge
+
+```text
+📄 .md / .txt file
+  → Sidebar.upload → api.uploadDocument()
+  → ⚡ ingest Edge Function
+      ├─ split text into chunks
+      ├─ embed each chunk with gemini-embedding-2 (768 dims)
+      └─ insert into `documents` + `document_chunks`
+  → Sidebar.refresh → api.listDocuments() → document list + chunk counts
+```
+
+**2. Ask** — question → grounded answer
+
+```text
+❓ Question
+  → ChatPanel → api.askQuestion()
+  → ⚡ chat Edge Function
+      ├─ embed the question
+      ├─ rpc('match_chunks', threshold 0.6, top 5) on pgvector
+      └─ prompt Gemini with numbered context → { answer, sources }
+  → ChatMessage renders the answer + inline [n] chips
+  → click [n] → animated CitationCard at the bottom of the answer
+  → click the card → PreviewDrawer loads the full document text
+```
+
+---
+
+## 🗂️ Project structure
+
+```text
+rag-documents-chatbot/
+├── 📄 index.html                  # Entry HTML + Inter / JetBrains Mono fonts
+├── 📦 package.json                # Scripts + dependencies
+├── ⚙️ vite.config.ts              # React + Tailwind v4 Vite plugins
+├── 🔐 .env.example                # Required environment variables
+├── 🧪 try.js                      # CLI helper for calling Edge Functions
+├── 🎨 rag-documents-chatbot.html  # Original static design reference
+├── 🗂️ demo-docs/                 # Sample company handbooks (northwind, globex)
+├── 📚 rag-tutorial.md             # Full RAG tutorial notes (English)
+├── 📚 rag-tutorial-bn.md          # Full RAG tutorial notes (Bangla)
+└── src/
+    ├── 🚀 main.tsx                # React entry point
+    ├── 🧠 App.tsx                 # Layout shell — composes hooks + components
+    ├── 🔌 api.ts                  # Supabase client + API boundary
+    ├── 🎨 index.css               # Tailwind theme, fonts, animations, scrollbar
+    ├── 🧩 components/
+    │   ├── chat/
+    │   │   ├── ChatPanel.tsx      # Scroll area, empty state, thinking state, composer
+    │   │   ├── ChatMessage.tsx    # User / bot / error bubbles + citation toggle
+    │   │   ├── CitationCard.tsx   # Clickable source excerpt card
+    │   │   └── MarkdownExcerpt.tsx# Safe mini markdown renderer (lists, tables)
+    │   ├── documents/
+    │   │   └── Sidebar.tsx        # Upload dropzone, filter, document list, error alert
+    │   ├── layout/
+    │   │   └── Header.tsx         # Brand, stats pill, New Chat, mobile menu button
+    │   ├── preview/
+    │   │   └── PreviewDrawer.tsx  # Pushing desktop / modal mobile document preview
+    │   └── ui/
+    │       └── icons.tsx          # Shared inline SVG icon components
+    ├── 🪝 hooks/
+    │   ├── useDocuments.ts        # Document list, uploads, loading + error state
+    │   ├── useChat.ts             # Messages, busy state, send + reset with stale guard
+    │   └── usePreview.ts          # Preview open state, document cache, open/close
+    ├── 🧰 lib/
+    │   ├── errors.ts              # Normalizes unknown errors to readable strings
+    │   └── text.ts                # Keyword extraction for citation highlighting
+    └── 🏷️ types/
+        ├── chat.ts                # Message union (user / bot / error)
+        └── preview.ts             # Preview data + target types
+```
+
+### 🧩 Component tree
+
+```text
+App
+├── Header
+├── Sidebar
+├── ChatPanel                 # messages + inline thinking indicator + composer
+│   └── ChatMessage
+│       ├── AnswerText        # inline [n] chips, code, bold
+│       └── CitationCard
+│           └── MarkdownExcerpt
+└── PreviewDrawer
+```
+
+---
+
+## 🪝 Hooks & state
+
+All business state lives in three hooks; `App.tsx` only wires them to components and owns the mobile sidebar toggle.
+
+| Hook | OWNS | CALLS |
+|---|---|---|
+| `useDocuments` | `docs`, `loading`, `uploadStatus`, `error`, `totalChunks` | `listDocuments()`, `uploadDocument()` |
+| `useChat` | `messages`, `busy` | `askQuestion()` |
+| `usePreview` | `open`, `activeDocId`, `preview`, per-document content cache | `getDocumentContent()` |
+
+**Reuse details**
+
+- `useChat` keeps a generation counter so a reply from a previous chat is ignored after **New Chat**.
+- `useDocuments` uploads files sequentially, refreshing the list after each document.
+- `usePreview` caches fetched document text by `document_id` and guards against out-of-order responses.
+- `ChatMessage` parses `[n]` citations in answers and `MarkdownExcerpt` renders safe React elements — no `dangerouslySetInnerHTML`.
+
+---
+
+## ⚙️ Tech stack
+
+| Layer | Technology |
+|---|---|
+| UI | React 19, TypeScript, Tailwind CSS v4 |
+| Build | Vite 8, `tsc -b` |
+| Lint | oxlint |
+| Backend | Supabase Edge Functions (Deno) + Postgres + pgvector |
+| Embeddings & answer | Google Gemini (`gemini-embedding-2`, `gemini-3.5-flash-lite`) |
+
+---
+
+## 🚀 Getting started
+
+### 1. Install
 
 ```bash
 npm install
+```
+
+### 2. Environment
+
+Create a `.env` (or `.env.local`) file next to `package.json`:
+
+```bash
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+`GEMINI_API_KEY` is **not** used by the browser. Put it in **Supabase → Edge Functions → Secrets** as `GEMINI_API_KEY`.
+
+### 3. Supabase backend
+
+The backend lives in the Supabase project (follow `rag-tutorial.md` for the full walkthrough):
+
+1. Enable **pgvector** (`create extension if not exists vector`).
+2. Create tables **`documents`** and **`document_chunks`** with `embedding vector(768)`.
+3. Grant `select, insert` to `anon` (plus sequence usage).
+4. Create the **`match_chunks`** SQL function and `grant execute ... to anon`.
+5. Deploy Edge Functions **`embed`**, **`ingest`**, **`chat`** (code is in `rag-tutorial.md`) and turn off *Verify JWT with legacy secret* in each function's settings.
+
+### 4. Run
+
+```bash
 npm run dev
 ```
 
-Open http://localhost:5173. Uploading and chatting show "not connected" errors until you fill in the TODOs.
+Open [http://localhost:5173](http://localhost:5173).
 
-## Sample documents
+### 5. Build & lint
 
-`demo-docs/northwind/` is a made-up company handbook (travel policy, IT helpdesk guide and more). The examples in the video and the notes use it: "cheap flights", "Can I book a business class flight?", "What does ERR_4021 mean?". `demo-docs/globex/` is a second company, used in the multi-tenant RLS extra.
+```bash
+npm run build
+npm run lint
+```
 
-## Where the code goes
+---
 
-All in `src/api.ts`:
+## 🧪 Scripts
 
-- `TODO(06)`: `listDocuments` and `uploadDocument` (the `ingest` function)
-- `TODO(08)`: `askQuestion` (the `chat` function)
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the Vite dev server |
+| `npm run build` | Type-check with `tsc -b` and build production assets |
+| `npm run lint` | Run oxlint |
+| `npm run preview` | Preview the production build |
 
-The finished app is on the [`final`](../../tree/final) branch.
+**Call Edge Functions from the terminal** (with `.env` loaded):
+
+```bash
+node --env-file=.env try.js embed "cheap flights"
+node --env-file=.env try.js ingest demo-docs/northwind/travel-policy.md
+node --env-file=.env try.js chat "Can I book a business class flight?"
+```
+
+---
+
+## 📁 Sample documents
+
+- `demo-docs/northwind/` — a made-up company handbook (travel, IT helpdesk, leave, security, onboarding, and more). Try: *"cheap flights"*, *"Can I book a business class flight?"*, *"What does ERR_4021 mean?"*.
+- `demo-docs/globex/` — a second company used for the multi-tenant RLS extra in the tutorial.
+
+---
+
+## 🔐 Notes & security
+
+- `.env` and `.env.local` are gitignored; only `VITE_*` variables reach the browser.
+- The publishable key is safe for client use, but the current schema has **no RLS** — anyone with the publishable key can read/write documents. Add RLS + auth before using real data.
+- Gemini's free tier may use submitted text for product improvement; fine for demos, use the paid tier or a local embedding model for sensitive client documents.
+
+---
+
+## 📚 Documentation
+
+- `rag-tutorial.md` — full written notes: embeddings, cosine distance, chunking, semantic search, hybrid search, RLS, HNSW indexes, agentic RAG.
+- `rag-tutorial-bn.md` — Bangla translation with technical terms kept in English.
+- `rag-documents-chatbot.html` — original static design reference for the React UI.
