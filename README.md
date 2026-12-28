@@ -182,14 +182,16 @@ npm install
 
 ### 2. Environment
 
-Create a `.env` (or `.env.local`) file next to `package.json`:
+Copy `.env.example` to `.env` (or `.env.local`) next to `package.json` and fill in the values:
 
 ```bash
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+GEMINI_API_KEY=<YOUR_GEMINI_API_KEY>
+VITE_SUPABASE_URL=<YOUR_VITE_SUPABASE_URL>
+VITE_SUPABASE_PUBLISHABLE_KEY=<YOUR_VITE_SUPABASE_PUBLISHABLE_KEY>
 ```
 
-`GEMINI_API_KEY` is **not** used by the browser. Put it in **Supabase → Edge Functions → Secrets** as `GEMINI_API_KEY`.
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are read by Vite and sent to the browser Supabase client.
+- `GEMINI_API_KEY` is listed in `.env.example` for reference — the browser never uses it. Also add it in **Supabase → Edge Functions → Secrets** as `GEMINI_API_KEY` so the `embed`, `ingest`, and `chat` functions can call Gemini.
 
 ### 3. Supabase backend
 
