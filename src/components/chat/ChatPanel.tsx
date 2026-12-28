@@ -34,14 +34,20 @@ export function ChatPanel({ messages, busy, docCount, onSend, onOpenSource }: Ch
   return (
     <main className="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
       <div ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-6">
-        <div className="w-full min-w-0 space-y-6">
+        <div
+          className={
+            messages.length === 0 && !busy
+              ? 'min-h-full flex flex-col items-center justify-center gap-3 text-center'
+              : 'w-full min-w-0 space-y-6'
+          }
+        >
           {messages.length === 0 && !busy ? (
-            <div className="py-16 text-center space-y-2 animate-message-in">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
-                <MessageIcon className="w-5 h-5" />
+            <div className="flex flex-col items-center gap-3 text-center animate-message-in">
+              <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
+                <MessageIcon className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-semibold text-slate-800">Start a new conversation</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              <h3 className="text-lg sm:text-xl font-semibold text-slate-800 tracking-tight">Start a new conversation</h3>
+              <p className="text-sm sm:text-base text-slate-500 max-w-sm leading-relaxed">
                 {docCount === 0
                   ? 'Upload a document on the left to start asking questions.'
                   : `Ask any question about your ${docCount} indexed ${docCount === 1 ? 'document' : 'documents'}. Every answer includes verifiable source citations.`}
