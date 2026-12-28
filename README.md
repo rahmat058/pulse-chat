@@ -90,10 +90,9 @@ rag-documents-chatbot/
 ├── ⚙️ vite.config.ts              # React + Tailwind v4 Vite plugins
 ├── 🔐 .env.example                # Required environment variables
 ├── 🧪 try.js                      # CLI helper for calling Edge Functions
-├── 🎨 rag-documents-chatbot.html  # Original static design reference
 ├── 🗂️ demo-docs/                 # Sample company handbooks (northwind, globex)
-├── 📚 rag-tutorial.md             # Full RAG tutorial notes (English)
-├── 📚 rag-tutorial-bn.md          # Full RAG tutorial notes (Bangla)
+├── 📚 rag-supabase-tutorial.md    # Full RAG + Supabase tutorial notes (English)
+├── 📚 rag-supabase-tutorial-bn.md # Full RAG + Supabase tutorial notes (Bangla)
 └── src/
     ├── 🚀 main.tsx                # React entry point
     ├── 🧠 App.tsx                 # Layout shell — composes hooks + components
@@ -195,13 +194,13 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<YOUR_VITE_SUPABASE_PUBLISHABLE_KEY>
 
 ### 3. Supabase backend
 
-The backend lives in the Supabase project (follow `rag-tutorial.md` for the full walkthrough):
+The backend lives in the Supabase project (follow `rag-supabase-tutorial.md` for the full walkthrough):
 
 1. Enable **pgvector** (`create extension if not exists vector`).
 2. Create tables **`documents`** and **`document_chunks`** with `embedding vector(768)`.
 3. Grant `select, insert` to `anon` (plus sequence usage).
 4. Create the **`match_chunks`** SQL function and `grant execute ... to anon`.
-5. Deploy Edge Functions **`embed`**, **`ingest`**, **`chat`** (code is in `rag-tutorial.md`) and turn off *Verify JWT with legacy secret* in each function's settings.
+5. Deploy Edge Functions **`embed`**, **`ingest`**, **`chat`** (code is in `rag-supabase-tutorial.md`) and turn off *Verify JWT with legacy secret* in each function's settings.
 
 ### 4. Run
 
@@ -256,6 +255,8 @@ node --env-file=.env try.js chat "Can I book a business class flight?"
 
 ## 📚 Documentation
 
-- `rag-tutorial.md` — full written notes: embeddings, cosine distance, chunking, semantic search, hybrid search, RLS, HNSW indexes, agentic RAG.
-- `rag-tutorial-bn.md` — Bangla translation with technical terms kept in English.
-- `rag-documents-chatbot.html` — original static design reference for the React UI.
+- `rag-supabase-tutorial.md` — full written notes: embeddings, cosine distance, chunking, semantic search, hybrid search, multi-tenant RLS, HNSW indexes, auto-updating embeddings, agentic RAG.
+- `rag-supabase-tutorial-bn.md` — Bangla version of the tutorial notes, with technical terms kept in English.
+- `try.js` — CLI helper for calling the `embed`, `ingest`, and `chat` Edge Functions from the terminal.
+- `demo-docs/` — sample Northwind and Globex handbooks for testing uploads and questions.
+- `.env.example` — required environment variable placeholders.
