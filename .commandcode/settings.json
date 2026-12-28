@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(node cmp.mjs)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}
