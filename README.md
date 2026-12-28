@@ -8,6 +8,14 @@ Upload `.md` / `.txt` files, ask questions in plain English, and get answers gro
 
 ---
 
+## 🌐 Live Demo
+
+🔗 **[Open the live app →](https://rag-documents-chatbot.netlify.app)**
+
+Hosted on **Netlify** — upload documents, ask questions, and explore clickable citations right in the browser.
+
+---
+
 ## ✨ Features
 
 | | Feature |
@@ -208,7 +216,7 @@ The backend lives in the Supabase project (follow [`rag-supabase-tutorial.md`](.
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173).
+Open [http://localhost:5173](http://localhost:5173), or try the hosted version at [rag-documents-chatbot.netlify.app](https://rag-documents-chatbot.netlify.app).
 
 ### 5. Build & lint
 
@@ -235,6 +243,20 @@ node --env-file=.env try.js embed "cheap flights"
 node --env-file=.env try.js ingest demo-docs/northwind/travel-policy.md
 node --env-file=.env try.js chat "Can I book a business class flight?"
 ```
+
+---
+
+## ☁️ Deployment
+
+The app is deployed on **Netlify**: [rag-documents-chatbot.netlify.app](https://rag-documents-chatbot.netlify.app).
+
+| Setting | Value |
+|---|---|
+| Build command | `npm run build` |
+| Publish directory | `dist` |
+| Environment variables | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` |
+
+`GEMINI_API_KEY` stays in **Supabase → Edge Functions → Secrets** and is never added to Netlify.
 
 ---
 
