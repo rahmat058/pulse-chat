@@ -168,7 +168,7 @@ The `chunkMarkdown` function in the next section is this recipe in code.
 
 Time to turn real documents into searchable chunks. We'll build it one step at a time, and every step ends with something you can see working:
 
-1. Run the starter and look at what's inside.
+1. Run the app and look at what's inside.
 2. Connect the app to Supabase, so it lists documents from your database.
 3. Write your first Edge Function, `embed`, and see a real embedding.
 4. Upload documents with the `ingest` function, and watch them turn into chunks.
@@ -179,127 +179,170 @@ From here on, code goes in three places. Every block in these notes is labelled 
 |------|------------------|
 | SQL (tables, grants, search functions) | Supabase dashboard → SQL Editor → paste → Run |
 | Edge Functions (`embed`, `ingest`, `chat`) | Supabase dashboard → Edge Functions (no files on your computer) |
-| The app (`.env.local`, `src/api.ts`, `try.js`) | The starter folder on your computer |
+| The app (`.env`, `src/api.ts`, `try.js`) | This project folder on your computer |
 
-### Step 1: Run the starter
+### Step 1: Run the app and look at its structure
 
-The starter is the app's frontend: a React page with your documents on the left and a chat on the right, already styled, with no backend yet. It also has the sample documents we'll upload, in `demo-docs/`. If you get stuck at any point, the finished code is on the repo's final branch.
+The frontend is a React + Vite + Tailwind app: your documents sit in the left sidebar, the chat is on the right, and a preview drawer shows full documents. Sample documents live in `demo-docs/`. The backend lives in Supabase (Edge Functions + Postgres), so the browser only talks to it through `src/api.ts`.
 
 ```bash
-git clone https://github.com/piyush-eon/rag-tutorial.git
-cd rag-tutorial
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The whole app is there, but nothing works yet: try uploading a file and it says "the app isn't connected to Supabase". Before connecting anything, here's how the starter is put together.
+Open http://localhost:5173. If Supabase is not connected yet, the sidebar shows a sync error. Here's how the project is put together:
 
-```
+```text
 src/
-  main.tsx          starts React and shows <App />
-  App.tsx           the page: a heading and the two panels side by side
+  main.tsx                  starts React and shows <App />
+  App.tsx                   layout shell: composes hooks + components
+  api.ts                    Supabase client + every backend call
+  index.css                 Tailwind theme, fonts, animations, scrollbar
   components/
-    Documents.tsx   left panel: the upload box and the list of documents
-    Chat.tsx        right panel: the messages, the question box, the citation chips
-  api.ts            every call to the backend, as three TODO functions
-  index.css         Tailwind and the app's colours
-demo-docs/          sample company handbooks to upload
+    chat/
+      ChatPanel.tsx         messages, thinking state, composer
+      ChatMessage.tsx       user / bot / error bubbles + citation toggle
+      CitationCard.tsx      clickable source excerpt card
+      MarkdownExcerpt.tsx   safe mini markdown renderer (lists, tables)
+    documents/
+      Sidebar.tsx           upload dropzone, filter, document list, error alert
+    layout/
+      Header.tsx            brand, stats pill, New chat, mobile menu
+    preview/
+      PreviewDrawer.tsx     full document preview drawer
+    ui/
+      icons.tsx             shared SVG icon components
+  hooks/
+    useDocuments.ts         document list, uploads, loading + error state
+    useChat.ts              messages, busy state, send + reset
+    usePreview.ts           preview state, document cache, open/close
+  lib/
+    errors.ts               unknown error → readable string
+    text.ts                 keyword extraction for citation highlighting
+  types/
+    chat.ts                 Message union (user / bot / error)
+    preview.ts              preview data + target types
+demo-docs/                  sample company handbooks to upload
 ```
 
-`App.tsx` only lays out the page: one column for documents, two for the chat on wide screens.
+`App.tsx` is just a composition layer: it wires the three hooks to the layout components.
 
 ```tsx
-// src/App.tsx (the part that matters)
-<main className="grid gap-4 md:grid-cols-3">
-  <Documents />
-  <div className="md:col-span-2">
-    <Chat />
-  </div>
-</main>
+// src/App.tsx (simplified)
+const { docs, loading, uploadStatus, error, totalChunks, upload, dismissError } = useDocuments()
+const { messages, busy, send, reset } = useChat()
+const preview = usePreview(docs)
+
+<Header fileCount={docs.length} chunkCount={totalChunks} onNewChat={reset} ... />
+<Sidebar docs={docs} loading={loading} onUpload={(files) => void upload(files)} ... />
+<ChatPanel
+  messages={messages}
+  busy={busy}
+  onSend={(question) => void send(question)}
+  onOpenSource={preview.openSource}
+/>
+<PreviewDrawer open={preview.open} title={preview.preview.title} ... onClose={preview.close} />
 ```
 
-The Documents panel keeps the list of documents in React state. When the page loads, it fills that list from `listDocuments()`. When you pick files, it sends them to `uploadDocument()` one at a time and reloads the list after each one:
-
-```tsx
-// src/components/Documents.tsx (simplified: the parts that talk to the backend)
-async function refresh() {
-  setDocs(await listDocuments())   // ask the backend for the list
-}
-
-useEffect(() => {
-  refresh()                        // runs once, when the page loads
-}, [])
-
-async function onFiles(e: ChangeEvent<HTMLInputElement>) {
-  const files = [...(e.target.files ?? [])]
-  for (const [i, file] of files.entries()) {
-    setStatus(`Uploading ${i + 1} of ${files.length}: ${file.name}…`)
-    await uploadDocument(file)     // send one file
-    await refresh()                // then reload the list
-  }
-}
-```
-
-The rest of the file draws the upload box and one row per document, with its title and chunk count.
-
-The Chat panel keeps the conversation in state. When you press Send, it adds your question to the conversation, calls `askQuestion()`, and adds the reply:
-
-```tsx
-// src/components/Chat.tsx (simplified)
-async function send(e: FormEvent) {
-  e.preventDefault()
-  setMessages((m) => [...m, { role: 'user', text: question }])
-  const reply = await askQuestion(question)   // ask the backend
-  setMessages((m) => [...m, { role: 'bot', reply }])
-}
-```
-
-Under it, a small `Answer` component turns markers like `[1]` in a reply into clickable chips. We'll look at it in the chat section.
-
-`api.ts` is the only file we edit. The components never talk to Supabase themselves: they call the three functions in `api.ts`, which for now return nothing or say "not connected":
+The document state lives in `src/hooks/useDocuments.ts`, not in the sidebar component. When the page loads, it fills `docs` from `listDocuments()`. When you pick files, `upload()` sends them to `uploadDocument()` one at a time and reloads the list after each one:
 
 ```ts
-// Everything the browser sends to the backend lives in this file.
-// In the video we connect each function to Supabase: look for TODO(06) and TODO(08).
+// src/hooks/useDocuments.ts (simplified)
+const refresh = useCallback(async () => {
+  try {
+    setDocs(await listDocuments())   // ask the backend for the list
+  } catch (err) {
+    setError(getErrorMessage(err))
+  }
+}, [])
 
-export type Doc = { id: number; title: string; chunks: number }
-export type Source = { title: string; content: string; similarity: number }
-export type ChatReply = { answer: string; sources: Source[] }
+useEffect(() => {
+  let active = true
+  listDocuments().then((rows) => {
+    if (!active) return
+    setDocs(rows)                    // runs once, when the page loads
+    setLoading(false)
+  }, ...)
+  return () => { active = false }
+}, [])
 
-// TODO(06): read the documents, with how many chunks each one has, from the `documents` table
-export async function listDocuments(): Promise<Doc[]> {
-  return []
-}
+const upload = useCallback(async (files: File[]) => {
+  for (const [index, file] of files.entries()) {
+    setUploadStatus(`Uploading ${index + 1} of ${files.length}: ${file.name}…`)
+    await uploadDocument(file)       // send one file
+    await refresh()                  // then reload the list
+  }
+}, [refresh])
+```
 
-// TODO(06): send the file's name and text to the `ingest` Edge Function
-export async function uploadDocument(file: File): Promise<void> {
-  throw new Error(`Can't upload ${file.name} yet: the app isn't connected to Supabase`)
-}
+`Sidebar.tsx` only handles the UI: the upload dropzone, the filter input, the error alert, and one row per document with its title and chunk count.
 
-// TODO(08): send the question to the `chat` Edge Function. It returns { answer, sources }.
-export async function askQuestion(question: string): Promise<ChatReply> {
-  throw new Error(`Can't answer "${question}" yet: the app isn't connected to Supabase`)
+The chat state lives in `src/hooks/useChat.ts`. When you press Send, `send()` appends your question, sets `busy`, calls `askQuestion()`, and appends the reply or an error. A generation counter ignores late replies after **New chat**:
+
+```ts
+// src/hooks/useChat.ts (simplified)
+setMessages((current) => [...current, { id: userId, role: 'user', text: question }])
+setBusy(true)
+try {
+  const reply = await askQuestion(question)   // ask the backend
+  const botId = nextId.current++
+  setMessages((current) => [...current, { id: botId, role: 'bot', reply, question }])
+} catch (err) {
+  const errorId = nextId.current++
+  setMessages((current) => [...current, { id: errorId, role: 'error', text: getErrorMessage(err) }])
+} finally {
+  setBusy(false)
 }
 ```
 
-So connecting the backend means filling in `api.ts`, one function at a time:
+`ChatPanel.tsx` renders the conversation through `ChatMessage.tsx`: user bubbles align right, assistant answers align left, and `AnswerText` turns markers like `[1]` into inline chips that toggle a `CitationCard` at the bottom of the answer. Clicking the card opens `PreviewDrawer`, backed by `usePreview(docs)`. We'll look at it in the chat section.
 
-| Function | Called by | When | Filled in |
-|----------|-----------|------|-----------|
-| `listDocuments` | Documents panel | the page loads, and after each upload | Step 2 |
-| `uploadDocument` | Documents panel | you pick files | Step 4 |
-| `askQuestion` | Chat panel | you press Send | Section 08 |
+`api.ts` is the only place the frontend talks to Supabase. Components and hooks never create their own clients: they call the functions in `api.ts`. In this repo the functions are already wired up:
+
+```ts
+// src/api.ts
+import { createClient } from '@supabase/supabase-js'
+
+const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+)
+
+export type Doc = { id: number; title: string; chunks: number }
+export type Source = {
+  id?: number
+  document_id?: number
+  title: string
+  content: string
+  similarity: number
+}
+export type ChatReply = { answer: string; sources: Source[] }
+
+export async function listDocuments(): Promise<Doc[]> { ... }
+export async function getDocumentContent(documentId: number): Promise<string> { ... }
+export async function uploadDocument(file: File): Promise<void> { ... }
+export async function askQuestion(question: string): Promise<ChatReply> { ... }
+```
+
+Every function below is introduced where it belongs in the build:
+
+| Function | Called by | When | Introduced in |
+|----------|-----------|------|---------------|
+| `listDocuments` | `useDocuments` | the page loads, and after each upload | Step 2 |
+| `uploadDocument` | `useDocuments` | you pick files | Step 4 |
+| `askQuestion` | `useChat` | you press Send | Section 08 |
+| `getDocumentContent` | `usePreview` | you open a document or reference card | Section 08 |
 
 ### Step 2: Connect the app to Supabase
 
-First goal: the Documents panel shows rows from your database.
+First goal: the Sidebar shows rows from your database.
 
 **How the pieces talk to each other.** Every Supabase project comes with a built-in API: a web address your code sends requests to, which Supabase turns into database queries. There's nothing to install or run; it's already part of the project. Two values let code use it:
 
 - the **project URL**: where to send requests
 - the **publishable key**: like a visitor badge, it says which project the request is for
 
-In a minute, these two values go into a `.env.local` file in the starter. They aren't a separate route to the database; they're the address and the badge for this API. The app talks to the database this way, and so will the Edge Functions we write in Step 3. That's also why the tables will need a grant in a minute: the API only lets the badge do what you've allowed.
+In a minute, these two values go into a `.env` file in the project root. They aren't a separate route to the database; they're the address and the badge for this API. The app talks to the database this way, and so will the Edge Functions we write in Step 3. That's also why the tables will need a grant in a minute: the API only lets the badge do what you've allowed.
 
 **Create the tables.** Two tables: `documents`, and the searchable chunks each document is split into. We only list documents in this step, but `listDocuments` also counts each document's chunks, so both tables need to exist. Run this in the SQL Editor:
 
@@ -339,44 +382,39 @@ There are no users yet: anyone can upload and everyone sees everything. That's f
 
 > **Watch out:** Supabase will warn that these tables have no Row Level Security yet: anyone with your publishable key can read every document. That's fine for learning, and Multi-tenant RLS shows the leak it causes and the fix. Never ship a real app in this state.
 
-Install the Supabase client in the starter folder:
+The Supabase client is already installed; on a fresh copy run:
 
 ```bash
 npm install @supabase/supabase-js
 ```
 
-Create a file named `.env.local` in the starter folder, next to `package.json`. Click Connect at the top of the Supabase dashboard and copy two values into it: the project URL and the publishable key (it starts with `sb_publishable_`):
+Copy `.env.example` to `.env` (or `.env.local`) in the project root, next to `package.json`, and fill in the values. Click Connect at the top of the Supabase dashboard to copy the project URL and the publishable key (it starts with `sb_publishable_`):
 
 ```bash
-# .env.local
+# .env
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-The `VITE_` prefix is how Vite knows these values may be used in the browser. `.env.local` is already in the starter's `.gitignore`, so it never gets committed. Stop `npm run dev` and start it again: Vite only reads env files when it starts.
+`GEMINI_API_KEY` is listed in `.env.example` too, but the browser never uses it — add it in **Supabase → Edge Functions → Secrets** (Step 3) for the Edge Functions. The `VITE_` prefix is how Vite knows these values may be used in the browser. `.env` is gitignored, so it never gets committed. Stop `npm run dev` and start it again: Vite only reads env files when it starts.
 
-**Fill in `listDocuments`.** In `src/api.ts`, add the import and the client at the top of the file, then replace the TODO version of `listDocuments` with this one:
+**`listDocuments` in `src/api.ts`.** It reads the document list and chunk counts from Postgres; in this repo it is already wired up:
 
 ```ts
-// src/api.ts
-import { createClient } from '@supabase/supabase-js'
-
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-)
-
-// ...the types stay as they are...
-
+// src/api.ts (the Supabase client is already set up at the top of the file)
 export async function listDocuments(): Promise<Doc[]> {
-  const { data } = await supabase.from('documents').select('id, title, document_chunks(count)').order('id')
+  const { data, error } = await supabase
+    .from('documents')
+    .select('id, title, document_chunks(count)')
+    .order('id')
+  if (error) throw error
   return (data ?? []).map((d) => ({ id: d.id, title: d.title, chunks: d.document_chunks[0]?.count ?? 0 }))
 }
 ```
 
-- `createClient` connects to your project, using the two values from `.env.local`. Every function in `api.ts` uses this one `supabase` client.
+- `createClient` connects to your project, using the two values from `.env`. Every function in `api.ts` uses this one `supabase` client.
 - The query is SQL written in JavaScript: `from('documents')` picks the table, and `select(...)` asks for each row's `id` and `title`, plus `document_chunks(count)`, how many chunks it has. The count follows the `document_id` foreign key, so it's one query, not two.
-- The last line reshapes each row into what the Documents panel expects: `{ id, title, chunks }`.
+- The last line reshapes each row into what the Sidebar and `useDocuments` expect: `{ id, title, chunks }`.
 - The publishable key is safe in the browser: it can only do what you granted to `anon`. Never put the secret key in a frontend.
 
 **Try it.** The list is still empty, because the table is. Add a row by hand: open Table Editor → documents, click Insert → Insert row, type `test.md` as the title, and save. Reload the app, and `test.md · 0 chunks` appears on the left: your React app is reading from Postgres. (If it doesn't, check that the grants ran.) Delete the test row in the Table Editor before moving on.
@@ -456,10 +494,10 @@ export default {
 
 Click **Deploy function**, then turn off **Verify JWT with legacy secret** in its Settings tab.
 
-**Call it from your own code.** The app never calls `embed`, so let's call it ourselves. Create a file named `try.js` in the starter folder, next to `.env.local`. It's a small Node script, not part of the React app, and it grows by one block with each function we write:
+**Call it from your own code.** The app never calls `embed`, so let's call it ourselves. The project root already has a `try.js` helper, next to `.env`. It's a small Node script, not part of the React app; each new Edge Function adds one more block to it:
 
 ```js
-// try.js (in the starter folder): call our Edge Functions without the app
+// try.js (in the project root): call our Edge Functions without the app
 import { createClient } from '@supabase/supabase-js'
 
 const supabase = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -484,10 +522,10 @@ if (command === 'embed') {
 }
 ```
 
-Run it from the starter folder:
+Run it from the project root:
 
 ```bash
-node --env-file=.env.local try.js embed "budget airfare"
+node --env-file=.env try.js embed "budget airfare"
 ```
 
 Output (your numbers will differ):
@@ -498,7 +536,7 @@ Output (your numbers will differ):
 
 That's an embedding: 768 numbers that mean "budget airfare".
 
-- `--env-file=.env.local` makes Node read the same two values the app uses, so there's nothing new to paste.
+- `--env-file=.env` makes Node read the same two values the app uses, so there's nothing new to paste.
 - `createClient` is the same client as in `api.ts`. `supabase.functions.invoke(name, { body })` sends the body to `<project URL>/functions/v1/<name>`, with your publishable key. Every Edge Function has its own address like this, and the app will call `ingest` and `chat` the very same way.
 - `process.argv` is everything you typed. `.slice(2)` skips `node` and the file name, leaving the command (`embed`) and its input ("budget airfare").
 - `embed` also saved "budget airfare" in `demo_queries`. We'll search with that table in Semantic search.
@@ -590,7 +628,7 @@ if (command === 'ingest') {
 `readFile` reads the file from disk, and `basename` turns its path into just the file name, which becomes the title. Send one document:
 
 ```bash
-node --env-file=.env.local try.js ingest demo-docs/northwind/travel-policy.md
+node --env-file=.env try.js ingest demo-docs/northwind/travel-policy.md
 ```
 
 Output (your id may differ):
@@ -603,7 +641,7 @@ Reload the app: `travel-policy.md · 8 chunks` is on the left. The function work
 
 Before moving on, delete `travel-policy.md` in Table Editor → documents. Its chunks go with it, thanks to `on delete cascade`. In a moment you'll upload every file from the app, and without this the travel policy would be stored twice, so every search would return each of its chunks twice.
 
-**Fill in `uploadDocument`.** In `src/api.ts`, replace the TODO version with this one:
+**`uploadDocument` in `src/api.ts`.** It sends the file to the `ingest` Edge Function and is already wired up in this repo:
 
 ```ts
 // src/api.ts
@@ -616,21 +654,21 @@ export async function uploadDocument(file: File): Promise<void> {
 ```
 
 - `supabase.functions.invoke('ingest', ...)` is the same call `try.js` just made: it calls the Edge Function by name and sends it the file's name and text. The client adds your publishable key for you.
-- `if (error) throw error` passes any failure back to the Documents panel, which shows it under the upload box.
-- You don't need a loop here: the Documents panel already sends files one at a time and refreshes the list after each, which also keeps you inside Gemini's free-tier rate limits.
+- `if (error) throw error` passes any failure back to the `useDocuments` hook, which shows it in the sidebar's upload error alert.
+- You don't need a loop here: `useDocuments.upload()` already sends files one at a time and refreshes the list after each, which also keeps you inside Gemini's free-tier rate limits.
 
-Save the file; the page reloads by itself. Upload a few documents. The examples in these notes use the sample handbook in the starter's `demo-docs/northwind/` folder, for a made-up company called Northwind, so select all of its files. Any `.md` or `.txt` files work too. Then open Table Editor → document_chunks: every row is one searchable piece of knowledge, with its 768 numbers in the `embedding` column.
+Save the file; the page reloads by itself. Upload a few documents. The examples in these notes use the sample handbook in the project's `demo-docs/northwind/` folder, for a made-up company called Northwind, so select all of its files. Any `.md` or `.txt` files work too. Then open Table Editor → document_chunks: every row is one searchable piece of knowledge, with its 768 numbers in the `embedding` column.
 
 **Recap: every environment variable.** Only three are yours to set, in two places:
 
-- `GEMINI_API_KEY`: in the dashboard under Edge Functions → Secrets. You add it in Step 3. The Edge Functions use it to call Gemini.
-- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`: in a `.env.local` file in the starter folder. You add them when connecting the app. The app and `try.js` use them to reach your project.
+- `GEMINI_API_KEY`: in the dashboard under Edge Functions → Secrets. You add it in Step 3. The Edge Functions use it to call Gemini. It is also listed in `.env.example` for reference; the browser never uses it.
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`: in `.env` (or `.env.local`) in the project root. You add them when connecting the app. The app and `try.js` use them to reach your project.
 
 Edge Functions also get your project's URL and keys automatically (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS` and a few more). You never add those; `withSupabase` reads them for you.
 
 > **Watch out:** If something doesn't work, it's almost always one of these:
 >
-> - **Blank page, `supabaseUrl is required` in the browser console:** `.env.local` is missing, misnamed, or not next to `package.json`, or you didn't restart `npm run dev`.
+> - **Blank page, `supabaseUrl is required` in the browser console:** `.env` is missing, misnamed, or not next to `package.json`, or you didn't restart `npm run dev`.
 > - **The document list stays empty, or `permission denied for table documents`:** the grant lines from Step 2 didn't run.
 > - **A 401 error from a function:** Verify JWT with legacy secret is still on in that function's Settings tab.
 > - **A function fails with an error about the API key:** the secret isn't named exactly `GEMINI_API_KEY`.
@@ -672,10 +710,10 @@ $$;
 grant execute on function match_chunks to anon;  -- same rule as tables: say who may call it
 ```
 
-To try it from the SQL Editor you need the question as a vector. That's what `demo_queries` is for. In the starter folder, embed the question:
+To try it from the SQL Editor you need the question as a vector. That's what `demo_queries` is for. In the project root, embed the question:
 
 ```bash
-node --env-file=.env.local try.js embed "cheap flights"
+node --env-file=.env try.js embed "cheap flights"
 ```
 
 `embed` saved it with its 768 numbers, ready to search with.
@@ -784,7 +822,7 @@ if (command === 'chat') {
 ```
 
 ```bash
-node --env-file=.env.local try.js chat "Can I book a business class flight?"
+node --env-file=.env try.js chat "Can I book a business class flight?"
 ```
 
 It prints the answer, with markers like `[1]`, and then one numbered line per chunk the function used, showing which document it came from. `[1]` in the answer means the first chunk.
@@ -806,7 +844,7 @@ Ask it two kinds of questions:
 
 ### The app: the chat panel
 
-The chat panel's `TODO(08)` is the last function in `src/api.ts`:
+`askQuestion` is the last function in `src/api.ts`:
 
 ```ts
 // src/api.ts
@@ -817,9 +855,42 @@ export async function askQuestion(question: string): Promise<ChatReply> {
 }
 ```
 
-That's the whole RAG loop from the browser's side: the same call `try.js` makes, and back comes `{ answer, sources }`. Save, and ask the two questions above in the app's chat panel. Click the `[1]` chip under an answer to see the chunk it came from.
+That's the whole RAG loop from the browser's side: the same call `try.js` makes, and back comes `{ answer, sources }`. Save, and ask the two questions above in the app's chat panel. Click the `[1]` chip in an answer to open its reference card at the bottom of the answer; click the card to open the full document in the preview drawer.
 
-The citations are already handled by the starter's `Answer` component in `src/components/Chat.tsx`. The answer arrives as text like `"…is not reimbursable [1]."`, and `reply.answer.split(/(\[\d+\])/)` splits it around every `[1]`, `[2]`… The brackets in the pattern keep the markers in the result, so each one can be swapped for a small button. `[1]` points at `sources[0]`, the first chunk the function retrieved, and clicking it opens that chunk under the answer.
+The chat state lives in `src/hooks/useChat.ts`: `send()` appends the user message, sets `busy`, calls `askQuestion()`, and appends either the bot reply or an error. A generation counter ignores late replies after **New chat**.
+
+Rendering lives in `src/components/chat/ChatMessage.tsx`. `AnswerText` splits `reply.answer` around markers like `[1]` and `[2]`, and each one becomes a button that toggles a `CitationCard` in the animated area at the bottom of the message:
+
+```tsx
+// src/components/chat/ChatMessage.tsx (simplified)
+const parts = answer.split(/(\[\d+\]|`[^`]+`|\*\*[^*]+\*\*)/g)
+...
+<button onClick={() => onSelectCitation(n)}>{n}</button>
+...
+<div className={`grid transition-all duration-300 ease-out ${isOpen ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0 mt-0'}`}>
+  <div className="overflow-hidden min-h-0">
+    <CitationCard
+      index={displayIndex}
+      source={selectedSource}
+      highlightTerms={highlightTerms}
+      onOpen={() => onOpenSource(selectedSource)}
+    />
+  </div>
+</div>
+```
+
+`CitationCard` renders the source excerpt through `MarkdownExcerpt` (headings, lists, checklists, tables, with question keywords highlighted). Clicking the card calls `usePreview.openSource()`, which loads the full text via `getDocumentContent()` and shows it in `PreviewDrawer`:
+
+```ts
+// src/hooks/usePreview.ts (simplified)
+const openSource = useCallback((source: Source) => {
+  void openPreview({
+    title: source.title,
+    documentId: source.document_id,
+    content: source.content,
+  })
+}, [openPreview])
+```
 
 > **Honesty checkpoint:** Everything so far (pgvector, `<=>`, `match_chunks`) is stock Postgres plus an open-source extension, portable to any Postgres host. The RAG loop itself is about 40 lines of TypeScript.
 
@@ -834,7 +905,7 @@ The IT helpdesk guide has a family of look-alike error codes: `ERR_4012` for the
 See it for yourself. Embed the question:
 
 ```bash
-node --env-file=.env.local try.js embed "What does ERR_4021 mean?"
+node --env-file=.env try.js embed "What does ERR_4021 mean?"
 ```
 
 Then search with it:

@@ -168,138 +168,181 @@ pgvector-এর আরও দুইটা operator আছে, `<->` (straight-li
 
 এখন আসল document-গুলোকে searchable chunk-এ পরিণত করার সময়। আমরা এক ধাপ করে বানাব, আর প্রতিটা ধাপ শেষে কাজ করতে দেখব:
 
-1. Starter চালাও আর ভেতরে কী আছে দেখো।
+1. App চালাও আর ভেতরে কী আছে দেখো।
 2. App-কে Supabase-এর সাথে connect করো, যাতে database থেকে document list দেখায়।
 3. প্রথম Edge Function, `embed`, লেখো আর একটা আসল embedding দেখো।
 4. `ingest` function দিয়ে document upload করো, আর সেগুলো chunk-এ تبدیل হতে দেখো।
 
 এখান থেকে কোড তিন জায়গায় যাবে। এই notes-এর প্রতিটা block-এ লেখা আছে কোথায় বসবে:
 
-| কী | কোথায় বসাবে |
+| কী | কোথায় বসবে |
 |----|-------------|
 | SQL (tables, grants, search functions) | Supabase dashboard → SQL Editor → paste → Run |
 | Edge Functions (`embed`, `ingest`, `chat`) | Supabase dashboard → Edge Functions (তোমার computer-এ কোনো ফাইল নেই) |
-| App (`.env.local`, `src/api.ts`, `try.js`) | তোমার computer-এর starter folder |
+| App (`.env`, `src/api.ts`, `try.js`) | তোমার computer-এর এই project folder |
 
-### Step 1: Run the starter
+### Step 1: App চালাও আর এর structure দেখো
 
-Starter হলো app-এর frontend: একটা React page, বাঁয়ে তোমার document আর ডানে chat — styling সহ, কিন্তু পেছনে কোনো backend নেই। এর মধ্যে আমাদের upload করার sample document-ও আছে, `demo-docs/` folder-এ। কোথাও আটকে গেলে, finished code repo-র final branch-এ আছে।
+Frontend হলো একটা React + Vite + Tailwind app: তোমার document-গুলো বাঁয়ের sidebar-এ থাকে, chat থাকে ডানে, আর একটা preview drawer পুরো document দেখায়। Sample document-গুলো `demo-docs/`-এ আছে। Backend থাকে Supabase-এ (Edge Functions + Postgres), তাই browser শুধু `src/api.ts` দিয়ে ওর সাথে কথা বলে।
 
 ```bash
-git clone https://github.com/piyush-eon/rag-tutorial.git
-cd rag-tutorial
 npm install
 npm run dev
 ```
 
-http://localhost:5173 খোলো। পুরো app আছে, কিন্তু এখনো কিছুই কাজ করে না: একটা ফাইল upload করে দেখো, বলবে "the app isn't connected to Supabase"। Connect করার আগে দেখে নিই starter-টা কেমন করে সাজানো।
+http://localhost:5173 খোলো। Supabase এখনো connect না থাকলে sidebar-এ sync error দেখাবে। Project-টা কীভাবে সাজানো, দেখে নিই:
 
-```
+```text
 src/
-  main.tsx          starts React and shows <App />
-  App.tsx           the page: a heading and the two panels side by side
+  main.tsx                  starts React and shows <App />
+  App.tsx                   layout shell: composes hooks + components
+  api.ts                    Supabase client + every backend call
+  index.css                 Tailwind theme, fonts, animations, scrollbar
   components/
-    Documents.tsx   left panel: the upload box and the list of documents
-    Chat.tsx        right panel: the messages, the question box, the citation chips
-  api.ts            every call to the backend, as three TODO functions
-  index.css         Tailwind and the app's colours
-demo-docs/          sample company handbooks to upload
+    chat/
+      ChatPanel.tsx         messages, thinking state, composer
+      ChatMessage.tsx       user / bot / error bubbles + citation toggle
+      CitationCard.tsx      clickable source excerpt card
+      MarkdownExcerpt.tsx   safe mini markdown renderer (lists, tables)
+    documents/
+      Sidebar.tsx           upload dropzone, filter, document list, error alert
+    layout/
+      Header.tsx            brand, stats pill, New chat, mobile menu
+    preview/
+      PreviewDrawer.tsx     full document preview drawer
+    ui/
+      icons.tsx             shared SVG icon components
+  hooks/
+    useDocuments.ts         document list, uploads, loading + error state
+    useChat.ts              messages, busy state, send + reset
+    usePreview.ts           preview state, document cache, open/close
+  lib/
+    errors.ts               unknown error → readable string
+    text.ts                 keyword extraction for citation highlighting
+  types/
+    chat.ts                 Message union (user / bot / error)
+    preview.ts              preview data + target types
+demo-docs/                  sample company handbooks to upload
 ```
 
-`App.tsx` শুধু page-এর layout দেয়: document-এর জন্য একটা column, বড় screen-এ chat-এর জন্য দুইটা।
+`App.tsx` শুধু একটা composition layer: তিনটা hook-কে layout component-এর সাথে wire করে।
 
 ```tsx
-// src/App.tsx (the part that matters)
-<main className="grid gap-4 md:grid-cols-3">
-  <Documents />
-  <div className="md:col-span-2">
-    <Chat />
-  </div>
-</main>
+// src/App.tsx (simplified)
+const { docs, loading, uploadStatus, error, totalChunks, upload, dismissError } = useDocuments()
+const { messages, busy, send, reset } = useChat()
+const preview = usePreview(docs)
+
+<Header fileCount={docs.length} chunkCount={totalChunks} onNewChat={reset} ... />
+<Sidebar docs={docs} loading={loading} onUpload={(files) => void upload(files)} ... />
+<ChatPanel
+  messages={messages}
+  busy={busy}
+  onSend={(question) => void send(question)}
+  onOpenSource={preview.openSource}
+/>
+<PreviewDrawer open={preview.open} title={preview.preview.title} ... onClose={preview.close} />
 ```
 
-Documents panel document list-টা React state-এ রাখে। Page load হলে `listDocuments()` থেকে list ভরে নেয়। ফাইল বাছলে `uploadDocument()`-এ একটার পর একটা পাঠায় আর প্রতিবার list আবার reload করে:
-
-```tsx
-// src/components/Documents.tsx (simplified: the parts that talk to the backend)
-async function refresh() {
-  setDocs(await listDocuments())   // ask the backend for the list
-}
-
-useEffect(() => {
-  refresh()                        // runs once, when the page loads
-}, [])
-
-async function onFiles(e: ChangeEvent<HTMLInputElement>) {
-  const files = [...(e.target.files ?? [])]
-  for (const [i, file] of files.entries()) {
-    setStatus(`Uploading ${i + 1} of ${files.length}: ${file.name}…`)
-    await uploadDocument(file)     // send one file
-    await refresh()                // then reload the list
-  }
-}
-```
-
-বাকি অংশে upload box আর প্রতিটা document-এর জন্য একটা row আঁকা হয় — তার title আর chunk count সহ।
-
-Chat panel conversation-টা state-এ রাখে। Send চাপলে প্রশ্ন conversation-এ যোগ করে, `askQuestion()` ডাকে, তারপর উত্তর যোগ করে:
-
-```tsx
-// src/components/Chat.tsx (simplified)
-async function send(e: FormEvent) {
-  e.preventDefault()
-  setMessages((m) => [...m, { role: 'user', text: question }])
-  const reply = await askQuestion(question)   // ask the backend
-  setMessages((m) => [...m, { role: 'bot', reply }])
-}
-```
-
-তার নিচে একটা ছোট `Answer` component উত্তর-এর `[1]`-এর মতো marker-কে clickable chip-এ বদলে দেয়। এটা chat section-এ দেখব।
-
-`api.ts`-ই একমাত্র ফাইল যেটা আমরা edit করব। Components কখনো নিজেরা Supabase-এর সাথে কথা বলে না: এরা `api.ts`-এর তিনটা function ডাকে, যেগুলো এখন খালি বা "not connected" বলে:
+Document state থাকে `src/hooks/useDocuments.ts`-এ, sidebar component-এ নয়। Page load হলে এটা `listDocuments()` থেকে `docs` ভরে নেয়। ফাইল বাছলে `upload()` সেগুলো `uploadDocument()`-এ একটার পর একটা পাঠায় আর প্রতিবার list আবার reload করে:
 
 ```ts
-// Everything the browser sends to the backend lives in this file.
-// In the video we connect each function to Supabase: look for TODO(06) and TODO(08).
+// src/hooks/useDocuments.ts (simplified)
+const refresh = useCallback(async () => {
+  try {
+    setDocs(await listDocuments())   // ask the backend for the list
+  } catch (err) {
+    setError(getErrorMessage(err))
+  }
+}, [])
 
-export type Doc = { id: number; title: string; chunks: number }
-export type Source = { title: string; content: string; similarity: number }
-export type ChatReply = { answer: string; sources: Source[] }
+useEffect(() => {
+  let active = true
+  listDocuments().then((rows) => {
+    if (!active) return
+    setDocs(rows)                    // runs once, when the page loads
+    setLoading(false)
+  }, ...)
+  return () => { active = false }
+}, [])
 
-// TODO(06): read the documents, with how many chunks each one has, from the `documents` table
-export async function listDocuments(): Promise<Doc[]> {
-  return []
-}
+const upload = useCallback(async (files: File[]) => {
+  for (const [index, file] of files.entries()) {
+    setUploadStatus(`Uploading ${index + 1} of ${files.length}: ${file.name}…`)
+    await uploadDocument(file)       // send one file
+    await refresh()                  // then reload the list
+  }
+}, [refresh])
+```
 
-// TODO(06): send the file's name and text to the `ingest` Edge Function
-export async function uploadDocument(file: File): Promise<void> {
-  throw new Error(`Can't upload ${file.name} yet: the app isn't connected to Supabase`)
-}
+`Sidebar.tsx` শুধু UI সামলায়: upload dropzone, filter input, error alert, আর প্রতি document-এর জন্য একটা row — তার title আর chunk count সহ।
 
-// TODO(08): send the question to the `chat` Edge Function. It returns { answer, sources }.
-export async function askQuestion(question: string): Promise<ChatReply> {
-  throw new Error(`Can't answer "${question}" yet: the app isn't connected to Supabase`)
+Chat state থাকে `src/hooks/useChat.ts`-এ। Send চাপলে `send()` তোমার প্রশ্ন append করে, `busy` set করে, `askQuestion()` ডাকে, তারপর reply বা error append করে। একটা generation counter **New chat**-এর পর পুরোনো late reply ignore করে:
+
+```ts
+// src/hooks/useChat.ts (simplified)
+setMessages((current) => [...current, { id: userId, role: 'user', text: question }])
+setBusy(true)
+try {
+  const reply = await askQuestion(question)   // ask the backend
+  const botId = nextId.current++
+  setMessages((current) => [...current, { id: botId, role: 'bot', reply, question }])
+} catch (err) {
+  const errorId = nextId.current++
+  setMessages((current) => [...current, { id: errorId, role: 'error', text: getErrorMessage(err) }])
+} finally {
+  setBusy(false)
 }
 ```
 
-তাই backend-এ connect করা মানে `api.ts` ভরানো, একটার পর একটা function:
+`ChatPanel.tsx` conversation দেখায় `ChatMessage.tsx` দিয়ে: user bubble ডানে align হয়, assistant answer বাঁয়ে align হয়, আর `AnswerText` `[1]`-এর মতো marker-কে inline chip-এ বদলায় যেগুলো উত্তরের নিচে একটা `CitationCard` toggle করে। Card-এ ক্লিক করলে `PreviewDrawer` খোলে, যেটা `usePreview(docs)` দিয়ে চলে। এটা chat section-এ দেখব।
 
-| Function | কে ডাকে | কখন | কখন ভরব |
-|----------|---------|------|---------|
-| `listDocuments` | Documents panel | page load হলে, আর প্রতিটা upload-এর পরে | Step 2 |
-| `uploadDocument` | Documents panel | ফাইল বাছলে | Step 4 |
-| `askQuestion` | Chat panel | Send চাপলে | Section 08 |
+`api.ts`-ই একমাত্র জায়গা যেখানে frontend Supabase-এর সাথে কথা বলে। Component বা hook নিজেরা client বানায় না: এরা `api.ts`-এর function ডাকে। এই repo-তে functionগুলো আগেই wired:
+
+```ts
+// src/api.ts
+import { createClient } from '@supabase/supabase-js'
+
+const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+)
+
+export type Doc = { id: number; title: string; chunks: number }
+export type Source = {
+  id?: number
+  document_id?: number
+  title: string
+  content: string
+  similarity: number
+}
+export type ChatReply = { answer: string; sources: Source[] }
+
+export async function listDocuments(): Promise<Doc[]> { ... }
+export async function getDocumentContent(documentId: number): Promise<string> { ... }
+export async function uploadDocument(file: File): Promise<void> { ... }
+export async function askQuestion(question: string): Promise<ChatReply> { ... }
+```
+
+নিচের প্রতিটা function যেখানে দরকার সেখানেই introduce করা হয়েছে:
+
+| Function | কে ডাকে | কখন | কোথায় introduce |
+|----------|---------|------|------------------|
+| `listDocuments` | `useDocuments` | page load, আর প্রতিটা upload-এর পরে | Step 2 |
+| `uploadDocument` | `useDocuments` | ফাইল বাছলে | Step 4 |
+| `askQuestion` | `useChat` | Send চাপলে | Section 08 |
+| `getDocumentContent` | `usePreview` | document বা reference card খুললে | Section 08 |
 
 ### Step 2: Connect the app to Supabase
 
-প্রথম লক্ষ্য: Documents panel database থেকে row দেখাবে।
+প্রথম লক্ষ্য: Sidebar database থেকে row দেখাবে।
 
 **অংশগুলো কীভাবে কথা বলে।** প্রতিটা Supabase project-এর সাথে একটা built-in API আসে: একটা web address যেখানে তোমার কোড request পাঠায়, আর Supabase সেটাকে database query-তে বদলে দেয়। Install বা run করার কিছু নেই; এটা project-এরই অংশ। দুইটা value দিয়ে код এই API ব্যবহার করে:
 
 - **project URL**: request কোথায় পাঠাবে
 - **publishable key**: একটা visitor badge-এর মতো, এটা বলে request কোন project-এর জন্য
 
-এক মিনিটে এই দুইটা value starter-এর একটা `.env.local` ফাইলে যাবে। এগুলো database-তে আলাদা রাস্তা নয়; এরা এই API-র address আর badge। App এই way-তে database-এর সাথে কথা বলে, আর Step 3-এ আমরা যে Edge Function লিখব সেগুলোও। তাই এক মিনিটে tables-এ grant লাগবে: API badge-কে ততটুকুই করতে দেয় যতটুকু তুমি অনুমতি দিয়েছ।
+এক মিনিটে এই দুইটা value project root-এর একটা `.env` ফাইলে যাবে। এগুলো database-তে আলাদা রাস্তা নয়; এরা এই API-র address আর badge। App এই way-তে database-এর সাথে কথা বলে, আর Step 3-এ আমরা যে Edge Function লিখব সেগুলোও। তাই এক মিনিটে tables-এ grant লাগবে: API badge-কে ততটুকুই করতে দেয় যতটুকু তুমি অনুমতি দিয়েছ।
 
 **Create the tables.** দুইটা table: `documents`, আর প্রতিটা document যে searchable chunk-এ ভাগ হয় সেগুলোর table `document_chunks`। এই step-এ আমরা শুধু document list করি, কিন্তু `listDocuments` প্রতিটা document-এর chunk-ও গোনে, তাই দুইটা table-ই থাকতে হবে। SQL Editor-এ এটা run করো:
 
@@ -339,44 +382,39 @@ Grant বাদ দিলে app কিছুই দেখবে না: এক 
 
 > **Watch out:** Supabase warning দেবে যে এই table-গুলোতে এখনো Row Level Security নেই: তোমার publishable key আছে এমন যে কেউ প্রতিটা document পড়তে পারবে। Learning-এর জন্য এটা ঠিক আছে, আর Multi-tenant RLS দেখায় এটা কী leak ঘটায় আর তার সমাধান কী। এই অবস্থায় কখনো আসল app deploy করো না।
 
-Starter folder-এ Supabase client install করো:
+Supabase client আগেই install করা আছে; নতুন copy-তে চালাও:
 
 ```bash
 npm install @supabase/supabase-js
 ```
 
-Starter folder-এ, `package.json`-এর পাশে `.env.local` নামে একটা ফাইল বানাও। Supabase dashboard-এর উপরে Connect ক্লিক করে দুইটা value কপি করো: project URL আর publishable key (যেটা `sb_publishable_` দিয়ে শুরু হয়):
+Project root-এ, `package.json`-এর পাশে `.env.example`-কে `.env` (বা `.env.local`) নামে copy করে value গুলো ভরো। Supabase dashboard-এর উপরে Connect ক্লিক করে project URL আর publishable key (যেটা `sb_publishable_` দিয়ে শুরু হয়) কপি করো:
 
 ```bash
-# .env.local
+# .env
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-`VITE_` prefix-টাই Vite-কে বোঝায় যে এই value গুলো browser-এ ব্যবহার করা যাবে। `.env.local` এমনিতেই starter-এর `.gitignore`-এ আছে, তাই কখনো commit হবে না। `npm run dev` বন্ধ করে আবার চালু করো: Vite env ফাইল পড়ে শুধু যখন start হয়।
+`GEMINI_API_KEY`-ও `.env.example`-এ আছে, কিন্তু browser এটা কখনো ব্যবহার করে না — Edge Function-গুলোর জন্য এটা **Supabase → Edge Functions → Secrets**-এ যোগ করো (Step 3)। `VITE_` prefix-টাই Vite-কে বোঝায় যে এই value গুলো browser-এ ব্যবহার করা যাবে। `.env` gitignored, তাই কখনো commit হবে না। `npm run dev` বন্ধ করে আবার চালু করো: Vite env ফাইল পড়ে শুধু যখন start হয়।
 
-**`listDocuments` ভরো।** `src/api.ts`-এ ফাইলের উপরে import আর client যোগ করো, তারপর `listDocuments`-এর TODO version-টার জায়গায় এটা বসাও:
+**`src/api.ts`-এর `listDocuments`।** এটা Postgres থেকে document list আর chunk count পড়ে; এই repo-তে এটা আগেই wired:
 
 ```ts
-// src/api.ts
-import { createClient } from '@supabase/supabase-js'
-
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-)
-
-// ...the types stay as they are...
-
+// src/api.ts (the Supabase client is already set up at the top of the file)
 export async function listDocuments(): Promise<Doc[]> {
-  const { data } = await supabase.from('documents').select('id, title, document_chunks(count)').order('id')
+  const { data, error } = await supabase
+    .from('documents')
+    .select('id, title, document_chunks(count)')
+    .order('id')
+  if (error) throw error
   return (data ?? []).map((d) => ({ id: d.id, title: d.title, chunks: d.document_chunks[0]?.count ?? 0 }))
 }
 ```
 
-- `createClient` তোমার project-এ connect করে, `.env.local`-এর দুইটা value দিয়ে। `api.ts`-এর প্রতিটা function এই একই `supabase` client ব্যবহার করে।
+- `createClient` তোমার project-এ connect করে, `.env`-এর দুইটা value দিয়ে। `api.ts`-এর প্রতিটা function এই একই `supabase` client ব্যবহার করে।
 - Queryটা JavaScript-এ লেখা SQL: `from('documents')` table বেছে নেয়, আর `select(...)` প্রতিটা row-এর `id` ও `title` চায়, সাথে `document_chunks(count)` — তার কতগুলো chunk আছে। Count-টা `document_id` foreign key ধরে চলে, তাই এটা এক query, দুইটা নয়।
-- শেষ লাইনটা প্রতিটা row-কে Documents panel যেভাবে চায় সেভাবে সাজায়: `{ id, title, chunks }`।
+- শেষ লাইনটা প্রতিটা row-কে Sidebar আর `useDocuments` যেভাবে চায় সেভাবে সাজায়: `{ id, title, chunks }`।
 - Publishable key browser-এ নিরাপদ: এটা শুধু ততটুকুই করতে পারে যতটুকু তুমি `anon`-কে grant করেছ। Secret key কখনো frontend-এ রাখো না।
 
 **Try it.** List এখনো খালি, কারণ table-টা খালি। হাতে একটা row যোগ করো: Table Editor → documents খুলো, Insert → Insert row ক্লিক করো, title-এ `test.md` লেখো, তারপর save করো। App reload করো, বাঁয়ে `test.md · 0 chunks` দেখাবে: তোমার React app Postgres থেকে পড়ছে। (না দেখালে grant গুলো চালিয়েছ কিনা দেখো।) এগিয়ে যাওয়ার আগে Table Editor থেকে test row-টা মুছে দাও।
@@ -456,10 +494,10 @@ export default {
 
 **Deploy function** ক্লিক করো, তারপর Settings tab-এ **Verify JWT with legacy secret** off করো।
 
-**নিজের কোড থেকে ডাকো।** App কখনো `embed` ডাকে না, তাই আমরা নিজেরাই ডাকব। Starter folder-এ, `.env.local`-এর পাশে `try.js` নামে একটা ফাইল বানাও। এটা একটা ছোট Node script, React app-এর অংশ নয়, আর প্রতিটা function লেখার সাথে এটা এক block করে বাড়বে:
+**নিজের কোড থেকে ডাকো।** App কখনো `embed` ডাকে না, তাই আমরা নিজেরাই ডাকব। Project root-এ আগে থেকেই একটা `try.js` helper আছে, `.env`-এর পাশে। এটা একটা ছোট Node script, React app-এর অংশ নয়; প্রতিটা নতুন Edge Function এতে আরও একটা block যোগ করে:
 
 ```js
-// try.js (in the starter folder): call our Edge Functions without the app
+// try.js (in the project root): call our Edge Functions without the app
 import { createClient } from '@supabase/supabase-js'
 
 const supabase = createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -484,10 +522,10 @@ if (command === 'embed') {
 }
 ```
 
-Starter folder থেকে run করো:
+Project root থেকে run করো:
 
 ```bash
-node --env-file=.env.local try.js embed "budget airfare"
+node --env-file=.env try.js embed "budget airfare"
 ```
 
 Output (তোমার সংখ্যা আলাদা হবে):
@@ -498,7 +536,7 @@ Output (তোমার সংখ্যা আলাদা হবে):
 
 এটাই একটা embedding: 768টা সংখ্যা, যেগুলোর অর্থ "budget airfare"।
 
-- `--env-file=.env.local` Node-কে app যে দুইটা value ব্যবহার করে সেগুলোই পড়তে দেয়, তাই নতুন কিছু paste করতে হবে না।
+- `--env-file=.env` Node-কে app যে দুইটা value ব্যবহার করে সেগুলোই পড়তে দেয়, তাই নতুন কিছু paste করতে হবে না।
 - `createClient` হলো `api.ts`-এর মতোই client। `supabase.functions.invoke(name, { body })` body-টা `<project URL>/functions/v1/<name>`-এ পাঠায়, তোমার publishable key সহ। প্রতিটা Edge Function-এর এমনই নিজের address থাকে, আর app ঠিক একই ভাবে `ingest` আর `chat` ডাকবে।
 - `process.argv` হলো তুমি যা লিখলে সব। `.slice(2)` `node` আর file name বাদ দেয়, রেখে দেয় command (`embed`) আর তার input ("budget airfare")।
 - `embed` "budget airfare"-ও `demo_queries`-এ save করেছে। Semantic search-এ আমরা এই table দিয়ে search করব।
@@ -590,7 +628,7 @@ if (command === 'ingest') {
 `readFile` disk থেকে ফাইল পড়ে, আর `basename` তার path-কে শুধু file name-এ নামিয়ে আনে, যেটা title হয়। একটা document পাঠাও:
 
 ```bash
-node --env-file=.env.local try.js ingest demo-docs/northwind/travel-policy.md
+node --env-file=.env try.js ingest demo-docs/northwind/travel-policy.md
 ```
 
 Output (তোমার id আলাদা হতে পারে):
@@ -603,7 +641,7 @@ App reload করো: বাঁয়ে `travel-policy.md · 8 chunks`। Funct
 
 এগিয়ে যাওয়ার আগে Table Editor → documents-এ `travel-policy.md` মুছে ফেলো। তার chunk-গুলোও চলে যাবে, `on delete cascade`-এর জন্য। এক মিনিটে তুমি app থেকে সব ফাইল upload করবে, আর এটা না মোছলে travel policy দুবার 저장 হবে, ফলে প্রতিটা search তার প্রতিটা chunk দুবার ফেরত দেবে।
 
-**`uploadDocument` ভরো।** `src/api.ts`-এ TODO version-এর জায়গায় এটা বসাও:
+**`src/api.ts`-এর `uploadDocument`।** এটা ফাইলটা `ingest` Edge Function-এ পাঠায়, আর এই repo-তে আগেই wired:
 
 ```ts
 // src/api.ts
@@ -616,21 +654,21 @@ export async function uploadDocument(file: File): Promise<void> {
 ```
 
 - `supabase.functions.invoke('ingest', ...)` ঠিক সেই call-টাই যা `try.js` কে করেছে: এটা নাম ধরে Edge Function ডাকে আর তার ফাইলের নাম ও text পাঠায়। Client তোমার publishable key নিজেই যোগ করে।
-- `if (error) throw error` কোনো ব্যর্থতা Documents panel-এ ফিরিয়ে দেয়, যেটা upload box-এর নিচে দেখায়।
-- এখানে loop লাগবে না: Documents panel এমনিতেই ফাইলগুলো একটার পর একটা পাঠায় আর প্রতিবার list refresh করে, যা তোমাকে Gemini-র free-tier rate limit-এর মধ্যে রাখে।
+- `if (error) throw error` কোনো ব্যর্থতা `useDocuments` hook-এ ফিরিয়ে দেয়, যেটা sidebar-এর upload error alert-এ দেখায়।
+- এখানে loop লাগবে না: `useDocuments.upload()` এমনিতেই ফাইলগুলো একটার পর একটা পাঠায় আর প্রতিবার list refresh করে, যা তোমাকে Gemini-র free-tier rate limit-এর মধ্যে রাখে।
 
-ফাইল save করো; page নিজেই reload হবে। কয়েকটা document upload করো। এই notes-এর example গুলো starter-এর `demo-docs/northwind/` folder-এর sample handbook ব্যবহার করে — একটা বানানো কোম্পানি Northwind-এর জন্য — তাই তার সব ফাইল select করো। যেকোনো `.md` বা `.txt` ফাইলও কাজ করে। তারপর Table Editor → document_chunks খোলো: প্রতিটা row একটা searchable piece of knowledge, তার 768টা সংখ্যা `embedding` column-এ।
+ফাইল save করো; page নিজেই reload হবে। কয়েকটা document upload করো। এই notes-এর example গুলো project-এর `demo-docs/northwind/` folder-এর sample handbook ব্যবহার করে — একটা বানানো কোম্পানি Northwind-এর জন্য — তাই তার সব ফাইল select করো। যেকোনো `.md` বা `.txt` ফাইলও কাজ করে। তারপর Table Editor → document_chunks খোলো: প্রতিটা row একটা searchable piece of knowledge, তার 768টা সংখ্যা `embedding` column-এ।
 
 **Recap: প্রতিটা environment variable।** তোমার শুধু তিনটা set করতে হবে, দুই জায়গায়:
 
-- `GEMINI_API_KEY`: dashboard-এ Edge Functions → Secrets-এর নিচে। এটা তুমি Step 3-এ যোগ করবে। Edge Function গুলো Gemini ডাকতে এটা ব্যবহার করে।
-- `VITE_SUPABASE_URL` আর `VITE_SUPABASE_PUBLISHABLE_KEY`: starter folder-এর `.env.local` ফাইলে। App connect করার সময় এগুলো যোগ করবে। App আর `try.js` এগুলো দিয়ে তোমার project-এ পৌঁছায়।
+- `GEMINI_API_KEY`: dashboard-এ Edge Functions → Secrets-এর নিচে। এটা তুমি Step 3-এ যোগ করবে। Edge Function গুলো Gemini ডাকতে এটা ব্যবহার করে। `.env.example`-এ এটা reference হিসেবে আছে; browser এটা কখনো ব্যবহার করে না।
+- `VITE_SUPABASE_URL` আর `VITE_SUPABASE_PUBLISHABLE_KEY`: project root-এর `.env` (বা `.env.local`) ফাইলে। App connect করার সময় এগুলো যোগ করবে। App আর `try.js` এগুলো দিয়ে তোমার project-এ পৌঁছায়।
 
 Edge Function গুলো automatic-ভাবে তোমার project-এর URL আর key-ও পায় (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS` আরও কিছু)। এগুলো তুমি কখনো যোগ করো না; `withSupabase` তোমার হয়ে পড়ে নেয়।
 
 > **Watch out:** কিছু কাজ না করলে প্রায় সবসময় এগুলোর একটা কারণ:
 >
-> - **সাদা পেজ, browser console-এ `supabaseUrl is required`:** `.env.local` নেই, নাম ভুল, বা `package.json`-এর পাশে নেই, অথবা `npm run dev` restart করোনি।
+> - **সাদা পেজ, browser console-এ `supabaseUrl is required`:** `.env` নেই, নাম ভুল, বা `package.json`-এর পাশে নেই, অথবা `npm run dev` restart করোনি।
 > - **Document list খালি থাকে, বা `permission denied for table documents`:** Step 2-এর grant লাইনগুলো run হয়নি।
 > - **কোনো function থেকে 401 error:** তার Settings tab-এ Verify JWT with legacy secret এখনো on।
 > - **API key নিয়ে error দিয়ে function fail:** secret-এর নাম হুবহু `GEMINI_API_KEY` নয়।
@@ -674,10 +712,10 @@ $$;
 grant execute on function match_chunks to anon;  -- same rule as tables: say who may call it
 ```
 
-SQL Editor থেকে চেষ্টা করতে প্রশ্নটা vector হিসেবে লাগবে। `demo_queries` সেটার জন্যই। Starter folder-এ প্রশ্নটা embed করো:
+SQL Editor থেকে চেষ্টা করতে প্রশ্নটা vector হিসেবে লাগবে। `demo_queries` সেটার জন্যই। Project root-এ প্রশ্নটা embed করো:
 
 ```bash
-node --env-file=.env.local try.js embed "cheap flights"
+node --env-file=.env try.js embed "cheap flights"
 ```
 
 `embed` এটাকে তার 768টা সংখ্যা সহ save করেছে, search করার জন্য তৈরি।
@@ -786,7 +824,7 @@ if (command === 'chat') {
 ```
 
 ```bash
-node --env-file=.env.local try.js chat "Can I book a business class flight?"
+node --env-file=.env try.js chat "Can I book a business class flight?"
 ```
 
 এটা উত্তরটা print করে, `[1]`-এর মতো marker সহ, তারপর function যে chunk গুলো ব্যবহার করেছিল প্রতিটার জন্য একটা number দেওয়া লাইন, কোন document থেকে এসেছে দেখিয়ে। উত্তরে `[1]` মানে প্রথম chunk।
@@ -808,7 +846,7 @@ System prompt হলো open-book exam-এর নিয়ম: শুধু য�
 
 ### The app: the chat panel
 
-Chat panel-এর `TODO(08)` হলো `src/api.ts`-এর শেষ function:
+`askQuestion` হলো `src/api.ts`-এর শেষ function:
 
 ```ts
 // src/api.ts
@@ -819,9 +857,42 @@ export async function askQuestion(question: string): Promise<ChatReply> {
 }
 ```
 
-এটাই browser-এর দিক থেকে পুরো RAG loop: `try.js` যে call করে সেই একই call, আর ফেরত আসে `{ answer, sources }`। Save করো, তারপর উপরের দুইটা প্রশ্ন app-এর chat panel-এ করো। উত্তরের নিচের `[1]` chip-এ ক্লিক করলে তার যে chunk থেকে এসেছে তা দেখাবে।
+এটাই browser-এর দিক থেকে পুরো RAG loop: `try.js` যে call করে সেই একই call, আর ফেরত আসে `{ answer, sources }`। Save করো, তারপর উপরের দুইটা প্রশ্ন app-এর chat panel-এ করো। উত্তরের `[1]` chip-এ ক্লিক করলে উত্তরের নিচে তার reference card খুলবে; card-এ ক্লিক করলে preview drawer-এ পুরো document খুলবে।
 
-Citation গুলো starter-এর `src/components/Chat.tsx`-এর `Answer` component আগেই সামলায়। উত্তর আসে `"…is not reimbursable [1]."`-এর মতো text হিসেবে, আর `reply.answer.split(/(\[\d+\])/)` এটাকে প্রতিটা `[1]`, `[2]`… ধরে ভাগ করে। Pattern-এর bracket গুলো marker-কে result-এ রেখে দেয়, তাই প্রত্যেকটাকে একটা ছোট button-এ বদলানো যায়। `[1]` দেখায় `sources[0]`-এ, function যে প্রথম chunk retrieve করেছিল, আর ক্লিক করলে উত্তরের নিচে সেই chunk খুলে যায়।
+Chat state থাকে `src/hooks/useChat.ts`-এ: `send()` user message append করে, `busy` set করে, `askQuestion()` ডাকে, তারপর bot reply বা error append করে। একটা generation counter **New chat**-এর পর পুরোনো late reply ignore করে।
+
+Rendering থাকে `src/components/chat/ChatMessage.tsx`-এ। `AnswerText` `reply.answer`-কে `[1]`, `[2]`-এর মতো marker ধরে ভাগ করে, আর প্রতিটা একটা button হয়ে উত্তরের নিচের animated area-তে একটা `CitationCard` toggle করে:
+
+```tsx
+// src/components/chat/ChatMessage.tsx (simplified)
+const parts = answer.split(/(\[\d+\]|`[^`]+`|\*\*[^*]+\*\*)/g)
+...
+<button onClick={() => onSelectCitation(n)}>{n}</button>
+...
+<div className={`grid transition-all duration-300 ease-out ${isOpen ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0 mt-0'}`}>
+  <div className="overflow-hidden min-h-0">
+    <CitationCard
+      index={displayIndex}
+      source={selectedSource}
+      highlightTerms={highlightTerms}
+      onOpen={() => onOpenSource(selectedSource)}
+    />
+  </div>
+</div>
+```
+
+`CitationCard` source excerpt দেখায় `MarkdownExcerpt` দিয়ে (headings, lists, checklists, tables, question keyword highlight সহ)। Card-এ ক্লিক করলে `usePreview.openSource()` ডাকে, যেটা `getDocumentContent()` দিয়ে পুরো text লোড করে `PreviewDrawer`-এ দেখায়:
+
+```ts
+// src/hooks/usePreview.ts (simplified)
+const openSource = useCallback((source: Source) => {
+  void openPreview({
+    title: source.title,
+    documentId: source.document_id,
+    content: source.content,
+  })
+}, [openPreview])
+```
 
 > **Honesty checkpoint:** এখন পর্যন্ত সবকিছু (pgvector, `<=>`, `match_chunks`) হলো stock Postgres + একটা open-source extension, যেকোনো Postgres host-এ portable। RAG loop নিজে প্রায় 40 লাইন TypeScript।
 
@@ -836,7 +907,7 @@ IT helpdesk guide-এ একদল দেখতে প্রায় একই 
 নিজে দেখো। প্রশ্নটা embed করো:
 
 ```bash
-node --env-file=.env.local try.js embed "What does ERR_4021 mean?"
+node --env-file=.env try.js embed "What does ERR_4021 mean?"
 ```
 
 তারপর এটা দিয়ে search করো:
